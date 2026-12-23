@@ -1,8 +1,10 @@
+<img src="src/ui/logo.svg" width="72" alt="">
+
 # Muster
 
 Team chat like Slack, with no server. Every teammate's computer keeps its own full copy of the workspace, and the computers sync directly with each other. There is no account to create and no company in the middle.
 
-![A channel with a poll, a link preview, a voice message and an open thread](docs/images/channel.png)
+![A channel with a photo, a link preview and a voice message. Beside it, the details of one message: who signed it, which devices hold it, and the checks it passed](docs/images/channel.png)
 
 > **Status: early.** It works end to end and is tested, but nobody outside the project has reviewed its encryption. Do not trust it with secrets yet. The full list of weak spots is in [docs/security.md](docs/security.md).
 
@@ -63,6 +65,8 @@ curl http://127.0.0.1:4500/general -H "Authorization: Bearer <token>" -d "Build 
 - **Files.** Encrypted, copied to teammates who need them, with a count of how many devices hold each one.
 - **Search.** Instant and offline, because everything searched is already on your device.
 - **People.** Owners, admins, members and guests who see only chosen channels. Several devices per person, and a recovery kit in case you lose them all.
+- **Proof.** Any message shows who signed it, which devices hold a copy, and the raw record behind it.
+- **Network.** Every device, every connection and every copy on one page, with a check of the whole log.
 - **Moving.** Import a Slack export. Export everything you can read, at any time.
 
 ![Catch up, one queue of what needs you](docs/images/catch-up.png)
@@ -70,6 +74,12 @@ curl http://127.0.0.1:4500/general -H "Authorization: Bearer <token>" -d "Build 
 | | |
 |---|---|
 | ![Search with a preview of each result](docs/images/search.png) | ![A shared note with a checklist and a table](docs/images/notes.png) |
+
+The Network page shows where the workspace is. A number is how many records a device has not said it holds yet:
+
+| | |
+|---|---|
+| ![The Network page: this device in the middle, connected to five others, with two offline](docs/images/network.png) | ![Coverage: each channel against each device, with two devices still missing some records](docs/images/coverage.png) |
 
 Dark mode is included:
 
@@ -102,10 +112,17 @@ npm run build
 npm run test:ui        # real browsers, real connections: messages, calls, notes, an always-on device, a bot
 npm run test:desktop   # the desktop app
 npm run test:packaged  # the packaged app, including being killed halfway
+npm run site           # retakes the pictures on this page and the project page from the running app
 ```
 
 The interface tests use an installed copy of Google Chrome.
 
 ## Licence
 
-[MIT](LICENSE). The app includes the [Geist](https://vercel.com/font) typeface under the SIL Open Font License. Muster is an independent project and has no connection to Slack.
+[MIT](LICENSE). The app includes other people's work under their own licences:
+
+- [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) and [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono), SIL Open Font License
+- [Phosphor](https://phosphoricons.com) icons, MIT
+- [PDF.js](https://mozilla.github.io/pdf.js/), Apache 2.0
+
+The demo's photos and faces are credited in [demo/content/CREDITS.md](demo/content/CREDITS.md). Muster is an independent project and has no connection to Slack or Microsoft.

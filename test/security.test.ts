@@ -202,7 +202,7 @@ test('losing every device: a recovery kit brings back identity and history', asy
 
 test('a second device joins by link and shares read state', async () => {
   const t = new Team()
-  const [a, b] = await trio(t)
+  const [a, b, c] = await trio(t)
   a.send(chan(a), { text: 'Read me' })
   await until('b has it', () => has(b, 'Read me'))
   const phone = await t.begin(b.createInvite({ kind: 'device' }).link)
@@ -216,8 +216,12 @@ test('a second device joins by link and shares read state', async () => {
   await until('read on both', () => views.unread(phone, chan(a)).count === 0)
   b.removeDevice(phone.me.id)
   await until('the removed device is out', () => phone.info.mode === 'removed')
+  // Word travels device by device. Until the others have heard, they are right to keep including the phone.
+  await until('the others know', () => [a, c].every(w => !w.state.devices.get(phone.me.id)!.active))
+  await wait(50)
   a.send(chan(a), { text: 'After the device left' })
   await until('b still reads', () => has(b, 'After the device left'))
+  await wait(300)
   assert.equal(has(phone, 'After the device left'), false)
 })
 

@@ -60,7 +60,7 @@ function Picker({ done }: { done: (e: string) => void }) {
     <div className="list scroll" ref={list}>
       {q ? <div className="grid">{hits.map((x, n) => { const r = byChar.get(x.e); return cell(r ? tone(r, skin) : x.e, x.name, n) })}{!hits.length && <p className="small muted" style={{ gridColumn: '1/-1', padding: 12 }}>Nothing found for "{q}".</p>}</div> : <>
         <h4>Used most</h4><div className="grid">{top.map(e => cell(e, emojiName(e)))}</div>
-        <h4>Your team</h4><div className="words">{team.map(n => cell(`:${n}:`, n))}{t.s.role !== 'guest' && <button className="chip" style={{ height: 28, borderColor: 'var(--f-track)' }} onClick={() => openModal(<AddEmoji />)}><Icon n="plus" s={12} />Add</button>}</div>
+        <h4>Your team</h4><div className="words">{team.map(n => cell(`:${n}:`, n))}{t.s.role !== 'guest' && <button className="chip" style={{ height: 28 }} onClick={() => openModal(<AddEmoji />)}><Icon n="plus" s={12} />Add</button>}</div>
         {GROUPS.map(([, l, gs], g) => <div key={l} data-g={g} style={{ contentVisibility: 'auto', containIntrinsicSize: '328px 900px' }}><h4>{l}</h4><div className="grid">{all.filter(e => gs.includes(e[1])).map(e => cell(tone(e, skin), e[2][0]))}</div></div>)}
       </>}
     </div>
@@ -70,9 +70,9 @@ function Picker({ done }: { done: (e: string) => void }) {
 
 function AddEmoji() {
   const [name, setName] = useState(''), [img, setImg] = useState('')
-  return <Dialog title="Add a team emoji" foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn gold" disabled={!name.trim()} onClick={async () => { try { await api('emoji', { name, img: img || undefined }); closeModal(); toast(`Added :${name.trim().toLowerCase().replace(/\s+/g, '-')}:`) } catch (e) { toast((e as Error).message, { bad: true }) } }}>Add it</button></>}>
+  return <Dialog title="Add a team emoji" foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn go" disabled={!name.trim()} onClick={async () => { try { await api('emoji', { name, img: img || undefined }); closeModal(); toast(`Added :${name.trim().toLowerCase().replace(/\s+/g, '-')}:`) } catch (e) { toast((e as Error).message, { bad: true }) } }}>Add it</button></>}>
     <Field label="Name" note="People type this between colons, such as :pier-7:"><input value={name} maxLength={32} onChange={e => setName(e.target.value)} placeholder="pier-7" /></Field>
-    <Field label="Picture" note="Without a picture, the name shows as a small gold label."><div className="row g12"><label className="btn"><Icon n="image" />{img ? 'Change' : 'Choose a picture'}<input type="file" accept="image/*" hidden onChange={async e => { const f = e.target.files?.[0]; if (f) setImg(await small(f)) }} /></label>{img && <img src={img} width={32} height={32} alt="" style={{ objectFit: 'contain' }} />}</div></Field>
+    <Field label="Picture" note="Without a picture, the name shows as a small label."><div className="row g12"><label className="btn"><Icon n="image" />{img ? 'Change' : 'Choose a picture'}<input type="file" accept="image/*" hidden onChange={async e => { const f = e.target.files?.[0]; if (f) setImg(await small(f)) }} /></label>{img && <img src={img} width={32} height={32} alt="" style={{ objectFit: 'contain' }} />}</div></Field>
   </Dialog>
 }
 

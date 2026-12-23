@@ -35,7 +35,7 @@ try {
   await maya.page.locator('.rail .item', { hasText: 'People' }).click(); await maya.page.getByRole('button', { name: 'Invite people' }).first().click(); await maya.page.locator('dialog[open]').getByRole('button', { name: 'Make a link' }).click()
   const link = (await maya.page.locator('dialog[open]').getByText(/^muster:\/\/join/).textContent()).trim()
   await maya.page.locator('dialog[open]').getByRole('button', { name: 'Done' }).click()
-  await sam.page.getByRole('button', { name: 'Join with a link' }).click(); await sam.page.getByRole('textbox').first().fill(link); await sam.page.locator('.form button.gold').click()
+  await sam.page.getByRole('button', { name: 'Join with a link' }).click(); await sam.page.getByRole('textbox').first().fill(link); await sam.page.locator('.form button.go').click()
   await sam.page.getByLabel('Your name').fill('Sam'); await sam.page.getByRole('button', { name: 'Start reading' }).click()
   await say(maya, 'Crane at six'); await sam.page.locator('.side .nav', { hasText: 'general' }).click(); await sam.page.locator('.msgs').getByText('Crane at six').waitFor()
   await say(sam, 'On my way'); await maya.page.locator('.msgs').getByText('On my way').waitFor()

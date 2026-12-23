@@ -1,4 +1,5 @@
 /** The live connection to this device's own server, where we are in the app, and small helpers. */
+import { firstLook } from './preview.ts'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { HubApi, SpaceApi } from '../node/api.ts'
 import type { FileRef } from '../core/ops.ts'
@@ -109,7 +110,7 @@ export const useHub = (): HubView | undefined => useQuery('', 'hub', undefined, 
 
 // --- where we are ------------------------------------------------------------------
 
-export type Panel = { k: 'thread'; root: string; at?: string } | { k: 'person'; id: string } | { k: 'who'; id: string } | { k: 'file'; id: string } | { k: 'about'; tab?: string } | { k: 'find'; q: string } | null
+export type Panel = { k: 'thread'; root: string; at?: string } | { k: 'person'; id: string } | { k: 'who'; id: string } | { k: 'record'; id: string } | { k: 'device'; id: string } | { k: 'cell'; stream: string; dev: string } | { k: 'file'; id: string } | { k: 'about'; tab?: string } | { k: 'find'; q: string } | null
 export interface Ui {
   link: boolean
   ws: string
@@ -245,8 +246,9 @@ export function upload(file: File, tell: (part: number) => void): { done: Promis
     x.onabort = () => no(new Error('stopped'))
     x.send(file)
   })
-  const pic = file.type.startsWith('image/') ? shrink(file, 480, 30_000) : Promise.resolve(null)
-  return { done: Promise.all([done, pic]).then(([f, p]) => ({ ...f, ...p })), stop: () => x.abort() }
+  // Pictures and videos keep their real size, so the space for them is right before they arrive. Pages get more detail, since they hold text.
+  const pic = file.type.startsWith('image/'), look = firstLook(file).then(b => (b ? shrink(b, pic ? 480 : 720, pic ? 30_000 : 38_000) : null))
+  return { done: Promise.all([done, look]).then(([f, p]) => (p ? { ...f, thumb: p.thumb, ...(pic ? { w: p.w, h: p.h } : {}) } : f)), stop: () => x.abort() }
 }
 
 connect()

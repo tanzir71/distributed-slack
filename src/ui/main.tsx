@@ -1,5 +1,5 @@
-import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
+import '@fontsource-variable/schibsted-grotesk'
+import '@fontsource-variable/jetbrains-mono'
 import './style.css'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'

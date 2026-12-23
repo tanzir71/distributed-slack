@@ -28,10 +28,10 @@ export function NotePage({ conv = '', id }: { conv?: string; id: string }) {
   const add = (el: Element) => (conv ? void make(conv) : menu({ el }, [{ title: 'Share it with' }, ...t.s.channels.filter(c => !c.archived && (c.joined || c.kind === 'dm')).sort((a, b) => b.last - a.last).slice(0, 14).map(c => ({ label: t.title(c), icon: c.kind === 'dm' ? 'user' : c.kind === 'private' ? 'lock' : 'hash', run: () => void make(c.id) }))]))
   const all = v?.filter(n => (n.title + n.excerpt).toLowerCase().includes(q.toLowerCase())) ?? [], cur = id || all[0]?.id
   return <><div className="row grow" style={{ alignItems: 'stretch', minHeight: 0, flex: 1 }}>
-    <aside className="note-list"><header className="head" style={{ padding: '0 8px 0 14px', background: 'var(--bg)' }}>{conv ? <span className="label grow">In this channel</span> : <h3 className="grow">Notes</h3>}<IconButton n="plus" label="New note" big onClick={e => add(e.currentTarget)} /></header>
+    <aside className="note-list"><header className="head" style={{ padding: '0 8px 0 14px', background: 'var(--sunken)' }}>{conv ? <span className="label grow">In this channel</span> : <h3 className="grow">Notes</h3>}<IconButton n="plus" label="New note" big onClick={e => add(e.currentTarget)} /></header>
       {(v?.length ?? 0) > 5 && <div style={{ padding: 8 }}><input style={{ width: '100%', height: 32, fontSize: 13 }} value={q} placeholder="Find a note" aria-label="Find a note" onChange={e => setQ(e.target.value)} /></div>}
       <div className="scroll" style={{ flex: 1 }}>{all.map(n => <button key={n.id} className={'n ' + (cur === n.id ? 'on' : '')} onClick={() => open(n.id)}><Icon n="notes" /><span className="grow"><span className="label cut" style={{ display: 'block' }}>{n.title}</span><span className="small muted cut" style={{ display: 'block' }}>{conv ? n.excerpt || 'Empty' : t.title(t.channels.get(n.conv))}</span><span className="small faint">{t.name(n.editor).split(' ')[0]}, {when(n.edited)}</span></span></button>)}</div></aside>
-    {cur ? <Note key={cur} id={cur} /> : <div className="view">{v && <Empty icon="notes" title="No notes yet"><p>Plans, checklists and minutes that everyone can edit at the same time. They work offline too.</p><button className="btn gold" onClick={e => add(e.currentTarget)}><Icon n="plus" />New note</button></Empty>}</div>}
+    {cur ? <Note key={cur} id={cur} /> : <div className="view">{v && <Empty icon="notes" title="No notes yet"><p>Plans, checklists and minutes that everyone can edit at the same time. They work offline too.</p><button className="btn go" onClick={e => add(e.currentTarget)}><Icon n="plus" />New note</button></Empty>}</div>}
   </div>{!conv && panel && <SidePanel />}</>
 }
 
@@ -41,7 +41,8 @@ function Note({ id }: { id: string }) {
   return v ? <Open id={id} conv={v.conv} start={v.doc} title={v.title} /> : <div className="view" />
 }
 
-const SHADES = ['--av1', '--av2', '--av3', '--av5', '--av6', '--av7']
+/** Cursor colours. White names sit on them, in light and dark. */
+const SHADES = ['#0a7a4a', '#a4510b', '#2563b8', '#b03a3a', '#6d4bb3', '#5b6b1c', '#146b78']
 function Open({ id, conv, start, title }: { id: string; conv: string; start: string; title: string }) {
   const t = useTeam(), c = t.channels.get(conv), row = useLive('notes', { conv }, ['notes:' + conv])?.find(n => n.id === id)
   const [doc] = useState(() => { const d = new Y.Doc(); if (start) Y.applyUpdate(d, from64(start), 'remote'); return d })
@@ -72,7 +73,7 @@ function Open({ id, conv, start, title }: { id: string; conv: string; start: str
   }, [doc])
   useEffect(() => { if (!typing.current && row) setName(row.title) }, [row?.title])
 
-  const shade = getComputedStyle(document.documentElement).getPropertyValue(SHADES[t.me.tone % SHADES.length]).trim()
+  const shade = SHADES[t.me.tone % SHADES.length]
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ undoRedo: false, link: { openOnClick: false, autolink: true, defaultProtocol: 'https' } }), TaskList, TaskItem.configure({ nested: true }),
@@ -112,14 +113,13 @@ function Open({ id, conv, start, title }: { id: string; conv: string; start: str
   const rename = () => { typing.current = false; if (name.trim() && name !== row?.title) void act('renameNote', { id, title: name.trim() }); else if (!name.trim()) setName(row?.title ?? title) }
   const names = here.map(t.name)
   return <div className="view">
-    <div className="row g2" style={{ height: 48, borderBottom: '1px solid var(--border)', padding: '0 12px', flex: 'none' }}>
-      <button className="btn quiet" style={{ padding: '0 8px', width: 128, justifyContent: 'space-between' }} onClick={e => menu({ el: e.currentTarget }, heads.map((l, n) => ({ label: l, on: st?.h === n, run: () => (n ? ch().setHeading({ level: n as 1 }).run() : ch().setParagraph().run()) })))}>{heads[st?.h ?? 0]}<Icon n="chevron-down" s={12} /></button>
-      {editor && st && <>{F('bold', 'Bold', 'Ctrl B', st.bold, () => ch().toggleBold().run())}{F('italic', 'Italic', 'Ctrl I', st.italic, () => ch().toggleItalic().run())}{F('strike', 'Strike through', 'Ctrl Shift S', st.strike, () => ch().toggleStrike().run())}{F('list', 'List', 'Ctrl Shift 8', st.ul, () => ch().toggleBulletList().run())}{F('list-number', 'Numbered list', 'Ctrl Shift 7', st.ol, () => ch().toggleOrderedList().run())}{F('checklist', 'Checklist', 'Ctrl Shift 9', st.todo, () => ch().toggleTaskList().run())}{F('quote', 'Quote', 'Ctrl Shift B', st.quote, () => ch().toggleBlockquote().run())}{F('code-block', 'Code block', 'Ctrl Alt C', st.pre, () => ch().toggleCodeBlock().run())}{F('image', 'Picture', '', false, () => file.current?.click())}
-        <IconButton n="grid" label="Table" on={st.table} onClick={e => (st.table ? menu({ el: e.currentTarget }, [{ label: 'Add a row', icon: 'plus', run: () => ch().addRowAfter().run() }, { label: 'Add a column', icon: 'plus', run: () => ch().addColumnAfter().run() }, { label: 'Delete row', icon: 'minus', run: () => ch().deleteRow().run() }, { label: 'Delete column', icon: 'minus', run: () => ch().deleteColumn().run() }, { label: 'Delete table', icon: 'trash', bad: true, run: () => ch().deleteTable().run() }]) : ch().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())} />{F('undo', 'Undo my change', 'Ctrl Z', false, () => ch().undo().run())}</>}
+    <div className="nbar row g2">
+      <button className="btn quiet kind" onClick={e => menu({ el: e.currentTarget }, heads.map((l, n) => ({ label: l, on: st?.h === n, run: () => (n ? ch().setHeading({ level: n as 1 }).run() : ch().setParagraph().run()) })))}>{heads[st?.h ?? 0]}<Icon n="chevron-down" s={12} /></button>
+      <div className="tools">{editor && st && <>{F('bold', 'Bold', 'Ctrl B', st.bold, () => ch().toggleBold().run())}{F('italic', 'Italic', 'Ctrl I', st.italic, () => ch().toggleItalic().run())}{F('strike', 'Strike through', 'Ctrl Shift S', st.strike, () => ch().toggleStrike().run())}{F('list', 'List', 'Ctrl Shift 8', st.ul, () => ch().toggleBulletList().run())}{F('list-number', 'Numbered list', 'Ctrl Shift 7', st.ol, () => ch().toggleOrderedList().run())}{F('checklist', 'Checklist', 'Ctrl Shift 9', st.todo, () => ch().toggleTaskList().run())}{F('quote', 'Quote', 'Ctrl Shift B', st.quote, () => ch().toggleBlockquote().run())}{F('code-block', 'Code block', 'Ctrl Alt C', st.pre, () => ch().toggleCodeBlock().run())}{F('image', 'Picture', '', false, () => file.current?.click())}
+        <IconButton n="grid" label="Table" on={st.table} onClick={e => (st.table ? menu({ el: e.currentTarget }, [{ label: 'Add a row', icon: 'plus', run: () => ch().addRowAfter().run() }, { label: 'Add a column', icon: 'plus', run: () => ch().addColumnAfter().run() }, { label: 'Delete row', icon: 'minus', run: () => ch().deleteRow().run() }, { label: 'Delete column', icon: 'minus', run: () => ch().deleteColumn().run() }, { label: 'Delete table', icon: 'trash', bad: true, run: () => ch().deleteTable().run() }]) : ch().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())} />{F('undo', 'Undo my change', 'Ctrl Z', false, () => ch().undo().run())}</>}</div>
       <input ref={file} type="file" accept="image/*" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void picture(f); e.target.value = '' }} />
-      <span className="grow" />
-      <span className="faces" style={{ marginRight: 8 }}>{here.slice(0, 4).map(p => <button key={p} data-tip={t.name(p) + ' is here'} onClick={() => show({ k: 'person', id: p })}><Avatar p={t.people.get(p)} k="m" /></button>)}</span>
-      <button className="btn gold" onClick={post}><Icon n="send" />Post{c?.kind === 'dm' ? '' : ' to channel'}</button>
+      <span className="faces">{here.slice(0, 4).map(p => <button key={p} data-tip={t.name(p) + ' is here'} onClick={() => show({ k: 'person', id: p })}><Avatar p={t.people.get(p)} k="m" /></button>)}</span>
+      <button className="btn go" onClick={post}><Icon n="send" />Post{c?.kind === 'dm' ? '' : <span className="far">to channel</span>}</button>
       <IconButton n="more" label="More" big onClick={e => menu({ el: e.currentTarget, end: true }, [{ label: 'Copy as text', icon: 'copy', run: () => { void navigator.clipboard.writeText(name + '\n\n' + fromDoc(editor!.getJSON())); toast('Copied') } }, { label: 'Go to ' + t.title(c), icon: 'hash', run: () => goConv(conv) }, '-', { label: 'Delete note', icon: 'trash', bad: true, off: row?.by !== t.s.me && t.me.role !== 'owner' && t.me.role !== 'admin', run: () => openModal(<Confirm bad title="Delete this note?" yes="Delete" text="It disappears for everyone as their devices hear about it." run={async () => { await act('deleteNote', { id }); go(ui.route[0] === 'c' ? ['c', conv, 'notes'] : ['notes']) }} />) }])} />
     </div>
     <div className="scroll" style={{ flex: 1 }} onClick={e => { if (e.target === e.currentTarget) editor?.commands.focus('end') }}><div className="paper">

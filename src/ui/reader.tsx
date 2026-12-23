@@ -68,10 +68,10 @@ export function Files({ files, msg }: { files: FileState[]; msg?: Message }) {
     {!!pics.length && <div className={'gal ' + (pics.length === 1 ? 'one' : '')}>{pics.map(f => <button key={f.id} onClick={() => { if (!f.have && !f.progress) void act('fetchFile', { id: f.id }); openFile(f, pics, msg) }}>
       <img className="pic" src={f.have ? fileUrl(f) : f.thumb} alt={f.name} style={pics.length === 1 && f.w && f.h ? { aspectRatio: `${f.w}/${f.h}` } : undefined} loading="lazy" />
       <span className="cap"><span className="grow cut">{f.name}</span><span className="muted">{f.have ? `On ${f.holders.length || 1} of ${f.of}` : fileLine(f)}</span></span></button>)}</div>}
-    {vids.map(f => <video key={f.id} controls preload="metadata" src={fileUrl(f)} style={{ maxWidth: 460, width: '100%', maxHeight: 340, background: 'var(--f-bg)' }} />)}
+    {vids.map(f => <video key={f.id} controls preload="metadata" src={fileUrl(f)} style={{ maxWidth: 460, width: '100%', maxHeight: 340, background: '#101413', borderRadius: 12 }} />)}
     {voice.map(f => <Voice key={f.id} f={f} />)}
-    {rest.map(f => <div key={f.id} className="file" role="button" tabIndex={0} onClick={() => openFile(f, [f], msg)} onKeyDown={e => { if (e.key === 'Enter') openFile(f, [f], msg) }}>
-      {f.thumb ? <img className="ext" src={f.thumb} alt="" /> : <span className="ext">{ext(f.name)}</span>}<span className="grow col"><span className="cut label">{f.name}</span><span className="small muted cut">{fileLine(f)}</span></span><FetchButton f={f} /></div>)}
+    {!!rest.length && <div className="docs">{rest.map(f => <div key={f.id} className={'file ' + (f.thumb ? 'seen' : '')} role="button" tabIndex={0} onClick={() => openFile(f, [f], msg)} onKeyDown={e => { if (e.key === 'Enter') openFile(f, [f], msg) }}>
+      {f.thumb && <img className="look" src={f.thumb} alt="" loading="lazy" />}<div className="line"><span className="ext">{ext(f.name)}</span><span className="grow col"><span className="cut label">{f.name}</span><span className="small muted cut">{fileLine(f)}</span></span><FetchButton f={f} /></div></div>)}</div>}
   </>
 }
 
@@ -95,7 +95,7 @@ export function Voice({ f }: { f: FileState }) {
     if (on) x.pause(); else { x.playbackRate = rate; try { await x.play() } catch { toast('This recording could not be played.', { bad: true }) } }
   }
   const part = at / (f.secs || 1)
-  return <div className="voice"><button className="go" {...tip(!f.have ? 'Get it' : on ? 'Pause' : 'Play')} onClick={go}><Icon n={!f.have ? 'download' : on ? 'pause' : 'play'} /></button>
+  return <div className="voice"><button className="go" {...tip(!f.have ? 'Get it' : on ? 'Pause' : 'Play')} onClick={go}><Icon n={!f.have ? 'download' : on ? 'pause-fill' : 'play-fill'} /></button>
     <div className="wave" onClick={e => { if (!f.have) return; const r = e.currentTarget.getBoundingClientRect(), x = get(); x.currentTime = (e.clientX - r.left) / r.width * (f.secs ?? 0); set(x.currentTime) }}>{wave.map((h, i) => <i key={i} className={i / wave.length < part ? 'y' : ''} style={{ height: Math.max(2, h * .26) }} />)}</div>
     <span className="meta">{length(on || at ? at : f.secs ?? 0)}</span><button className="tag" {...tip('Speed')} onClick={() => { const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; setRate(r); if (a.current) a.current.playbackRate = r }}>{rate}x</button></div>
 }

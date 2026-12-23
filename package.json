@@ -1,7 +1,7 @@
 {
   "name": "distributed-slack",
   "productName": "Muster",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Muster: peer-to-peer team chat that lives on your teammates' devices",
   "license": "MIT",
   "type": "module",
@@ -19,6 +19,7 @@
     "keeper": "node src/keeper/cli.ts",
     "bot": "node src/bot/cli.ts",
     "demo": "npm run build && node demo/run.ts",
+    "site": "node scripts/site.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test --test-concurrency=4 \"test/*.test.ts\"",
     "test:ui": "node test/ui/run.mjs",
@@ -27,8 +28,8 @@
     "package": "npm run build && electron-builder"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
-    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
     "@noble/curves": "^2.5.2",
     "@noble/post-quantum": "^0.8.1",
     "@number0/iroh": "^2.0.0",
@@ -45,6 +46,7 @@
     "@tiptap/starter-kit": "^3.35.3",
     "@tiptap/suggestion": "^3.35.3",
     "fflate": "^0.8.4",
+    "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

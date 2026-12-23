@@ -3,6 +3,7 @@ import { b64 } from '../core/bytes.ts'
 import type { FileRef } from '../core/ops.ts'
 import type { Role } from '../core/membership.ts'
 import * as views from '../core/views.ts'
+import * as depth from '../core/depth.ts'
 import { parseLink, type Outgoing, type Workspace } from '../core/workspace.ts'
 import type { Hub, Settings } from './hub.ts'
 import { preview } from './preview.ts'
@@ -54,6 +55,14 @@ export const spaceApi = {
   devices: (w: Workspace) => views.devices(w),
   invites: (w: Workspace) => views.invites(w),
   safetyWords: (w: Workspace, a: { person: string }) => views.safetyWords(w, a.person),
+
+  inspect: (w: Workspace, a: { id: string }) => depth.inspect(w, a.id),
+  verifyLog: (w: Workspace, a: { from?: number }) => depth.verifyLog(w, Number(a?.from) || 0),
+  network: (w: Workspace) => depth.network(w),
+  coverage: (w: Workspace) => depth.coverage(w),
+  activity: (w: Workspace, a: { limit?: number }) => depth.activity(w, { limit: Math.min(5000, Number(a?.limit) || 500) }),
+  keys: (w: Workspace) => depth.keys(w),
+  pulse: (w: Workspace, a: { hours?: number }) => depth.pulse(w, Math.max(1, Math.min(336, Math.round(Number(a?.hours) || 24)))),
 
   send: (w: Workspace, a: Outgoing & { conv: string }) => { const id = w.send(a.conv, outgoing(a)); w.setDraft(a.conv, a.thread ?? '', null); return id },
   edit: (w: Workspace, a: { id: string; text: string; to?: string[] }) => w.edit(a.id, a.text, a.to),

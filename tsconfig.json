@@ -4,5 +4,5 @@
     "jsx": "react-jsx", "strict": true, "noEmit": true, "allowImportingTsExtensions": true, "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true, "skipLibCheck": true, "resolveJsonModule": true, "noUncheckedIndexedAccess": false, "types": ["node", "vite/client"]
   },
-  "include": ["src", "test", "scripts", "demo"]
+  "include": ["src", "test", "scripts", "demo", "site/src"]
 }

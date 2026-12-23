@@ -1,13 +1,14 @@
 /** The frame around everything: top bar, rail, sidebar, and the keys that work everywhere. */
 import logo from './logo.svg'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { act, api, closeModal, combo, first, go, goConv, hub, onPush, openModal, openSpace, plural, setUi, show, toast, ui, useHub, useLive, useTick, useUi, when, whenLong, type Channel } from './lib.ts'
+import { act, api, closeModal, combo, first, go, goConv, hub, onPush, openModal, openSpace, plural, setUi, show, toast, ui, useHub, useLive, useUi, when, type Channel } from './lib.ts'
 import { Avatar, ChanIcon, Dialog, Emoji, Grab, Icon, IconButton, menu, Safe, tip, useTeam } from './kit.tsx'
 import { channelMenu, InviteDialog, NewChannel, NewMessage, StatusDialog } from './dialogs.tsx'
 import { CatchUp, Directs, Drafts, FileGrid, isTyping, Later, People, Threads, Viewer } from './pages.tsx'
 import { Conversation, onScreen } from './conversation.tsx'
 import { NotePage } from './notes.tsx'
 import { Settings } from './settings.tsx'
+import { Net, Sync } from './network.tsx'
 import { Search } from './search.tsx'
 import { CallView, Dock, Incoming } from './callview.tsx'
 import { startCall, toggleMic, useCall } from './call.ts'
@@ -28,7 +29,7 @@ export function Shell() {
     return () => { clearTimeout(idle); window.removeEventListener('focus', f); window.removeEventListener('blur', f); window.removeEventListener('pointermove', poke); window.removeEventListener('keydown', poke) }
   }, [])
   const [k, a = '', b = '', x = ''] = route
-  const view = k === 'c' ? <Conversation conv={a} tab={b} at={x} /> : k === 'threads' ? <Threads /> : k === 'dms' ? <Directs /> : k === 'files' ? <FileGrid head /> : k === 'notes' ? <NotePage id={a} /> : k === 'later' ? <Later /> : k === 'people' ? <People /> : k === 'drafts' ? <Drafts tab={a} /> : k === 'settings' ? <Settings tab={a || 'profile'} /> : <CatchUp />
+  const view = k === 'c' ? <Conversation conv={a} tab={b} at={x} /> : k === 'threads' ? <Threads /> : k === 'dms' ? <Directs /> : k === 'files' ? <FileGrid head /> : k === 'notes' ? <NotePage id={a} /> : k === 'later' ? <Later /> : k === 'people' ? <People /> : k === 'drafts' ? <Drafts tab={a} /> : k === 'net' ? <Net tab={a} /> : k === 'settings' ? <Settings tab={a || 'profile'} /> : <CatchUp />
   return <div className={`app ${noside ? 'noside showside' : ''}`}>
     <Top /><Rail /><Side />
     <main className="main" style={{ position: 'relative' }}><Safe k={route.join()}>{view}</Safe>{big && <CallView />}</main>
@@ -39,16 +40,11 @@ export function Shell() {
 // --- top bar --------------------------------------------------------------------------------------------------
 
 function Top() {
-  const t = useTeam(), link = useUi(u => u.link)
-  useTick(30_000)
-  const people = t.s.people.filter(p => p.active && !p.bot), on = people.filter(p => p.online).length
-  const alone = !t.s.people.some(p => p.online && !p.me) && !t.s.keepers.some(k => k.online)
-  const last = Math.max(0, ...people.filter(p => !p.me).map(p => p.seen), ...t.s.keepers.map(k => k.last))
-  const net = !link ? 'Muster has stopped' : people.length < 2 && !t.s.keepers.length ? 'Just you so far' : alone ? navigator.onLine ? last ? `Nobody here since ${when(last)}` : 'Nobody else online' : 'You are offline' : `${on} of ${people.length} online`
+  const t = useTeam()
   return <header className="top">
-    <div className="row g2"><IconButton n="panel" label="Show or hide the sidebar" k={combo('Ctrl Shift D')} onClick={() => setUi({ noside: !ui.noside })} /><IconButton n="arrow-left" label="Back" k={combo('Alt ←')} onClick={() => history.back()} /><IconButton n="arrow-right" label="Forward" k={combo('Alt →')} onClick={() => history.forward()} /><Recent /></div>
-    <button className="find" onClick={() => setUi({ find: { open: true, q: '' } })}><Icon n="search" s={14} /><span className="grow cut" style={{ textAlign: 'left' }}>Search {t.s.name}, or type a command</span><span className="meta">{combo('Ctrl K')}</span></button>
-    <button className={'net ' + (alone || !link ? 'off' : '')} onClick={() => go(['settings', 'network'])} {...tip('How you are connected')}><i /><span className="cut">{net}</span></button>
+    <div className="row g2"><IconButton n="panel" label="Show or hide the sidebar" k={combo('Ctrl Shift D')} s={18} big onClick={() => setUi({ noside: !ui.noside })} /><IconButton n="arrow-left" label="Back" k={combo('Alt ←')} onClick={() => history.back()} /><IconButton n="arrow-right" label="Forward" k={combo('Alt →')} onClick={() => history.forward()} /><Recent /></div>
+    <button className="find" onClick={() => setUi({ find: { open: true, q: '' } })}><Icon n="search" s={16} /><span className="grow cut" style={{ textAlign: 'left' }}>Search {t.s.name}, or type a command</span><span className="meta">{combo('Ctrl K')}</span></button>
+    <div className="row g2" style={{ justifySelf: 'end' }}><IconButton n="question" label="Keyboard shortcuts" k={combo('Ctrl /')} s={18} big onClick={() => openModal(<Keys />)} /></div>
   </header>
 }
 function Recent() {
@@ -63,8 +59,9 @@ const letters = (n: string) => { const w = n.trim().split(/\s+/); return ((w[0]?
 function Rail() {
   const t = useTeam(), h = useHub(), k = useUi(u => u.route[0]), conv = useUi(u => u.route[1])
   const dm = k === 'c' && t.channels.get(conv)?.kind === 'dm'
+  const places = useLive('catchUp', undefined, ['inbox', 'unread', 'marks', 'state'])?.length ?? 0
   const dms = t.s.channels.filter(c => c.kind === 'dm').reduce((n, c) => n + c.count, 0)
-  const item = (r: string, icon: string, label: string, on: boolean, n = 0, run = () => go([r])) => <button key={r} className={'item ' + (on ? 'on' : '')} aria-current={on} onClick={run}><span><Icon n={icon} s={18} />{n > 0 && <b>{n > 99 ? '99' : n}</b>}</span>{label}</button>
+  const item = (r: string, icon: string, label: string, on: boolean, n = 0, run = () => go([r])) => <button key={r} className={'item ' + (on ? 'on' : '')} aria-current={on} onClick={run}><span><Icon n={on ? icon + '-fill' : icon} s={20} />{n > 0 && <b>{n > 99 ? '99' : n}</b>}</span>{label}</button>
   const home = () => { const l = [...t.s.channels].filter(c => c.joined && !c.archived && c.kind !== 'dm').sort((a, b) => b.last - a.last)[0]; if (l) goConv(l.id); else go(['up']) }
   const spaces = h?.spaces.filter(s => s.mode !== 'removed') ?? []
   const status = (e: React.MouseEvent) => menu({ el: e.currentTarget }, [
@@ -75,9 +72,9 @@ function Rail() {
   ])
   return <nav className="rail" aria-label="Places">
     {spaces.map(s => <button key={s.id} className={'space ' + (s.id === ui.ws ? '' : 'other')} {...tip(s.name)} onClick={() => s.id !== ui.ws && openSpace(s.id)}>{letters(s.name)}{s.id !== ui.ws && (s.mentions ? <b>{s.mentions}</b> : s.unread ? <b className="dot" /> : null)}</button>)}
-    {item('home', 'home', 'Home', k === 'c' && !dm, 0, home)}{item('up', 'inbox', 'Inbox', k === 'up' || k === 'threads', t.s.inbox)}{item('dms', 'chats', 'DMs', k === 'dms' || dm, dms)}{item('files', 'folder', 'Files', k === 'files')}{item('notes', 'notes', 'Notes', k === 'notes')}{item('later', 'bookmark', 'Later', k === 'later', t.s.due)}{item('people', 'users', 'People', k === 'people')}
+    {item('home', 'home', 'Home', (k === 'c' && !dm) || k === 'up' || k === 'threads' || k === 'drafts', places, home)}{item('dms', 'chats', 'DMs', k === 'dms' || dm, dms)}{item('files', 'folder', 'Files', k === 'files')}{item('notes', 'notes', 'Notes', k === 'notes')}{item('later', 'bookmark', 'Later', k === 'later', t.s.due)}{item('people', 'users', 'People', k === 'people')}{item('net', 'network', 'Network', k === 'net')}
     <span className="grow" />
-    <button className="item" {...tip('New')} onClick={e => menu({ el: e.currentTarget }, [{ label: 'Message', icon: 'edit', k: 'M', run: () => openModal(<NewMessage />) }, t.me.role !== 'guest' && { label: 'Channel', icon: 'hash', k: 'C', run: () => openModal(<NewChannel />) }, { label: 'Note', icon: 'notes', k: 'N', run: () => go(['notes']) }, { label: 'Invite people', icon: 'user-plus', k: 'I', run: () => openModal(<InviteDialog />) }, '-', { label: 'Add another workspace', icon: 'grid', run: () => openModal(<AddSpace />) }])}><span><Icon n="plus" s={18} /></span></button>
+    <button className="item" {...tip('New')} onClick={e => menu({ el: e.currentTarget }, [{ label: 'Message', icon: 'edit', k: 'M', run: () => openModal(<NewMessage />) }, t.me.role !== 'guest' && { label: 'Channel', icon: 'hash', k: 'C', run: () => openModal(<NewChannel />) }, { label: 'Note', icon: 'notes', k: 'N', run: () => go(['notes']) }, { label: 'Invite people', icon: 'user-plus', k: 'I', run: () => openModal(<InviteDialog />) }, '-', { label: 'Add another workspace', icon: 'grid', run: () => openModal(<AddSpace />) }])}><span><Icon n="plus" s={18} /></span>New</button>
     <button className="item" style={{ paddingTop: 4 }} aria-label="You" onClick={status}><Avatar p={t.me} dot /></button>
   </nav>
 }
@@ -99,7 +96,7 @@ function Side() {
     const n = isNew(c), on = here === c.id, others = t.others(c), p = others[0], live = c.huddle.length
     const drafted = t.s.drafted.includes(c.id) && !on
     return <button key={c.id} data-conv={c.id} className={`nav ${on ? 'on' : n ? 'bold' : ''} ${c.kind === 'dm' && p && !p.online && !n && !on ? 'off' : ''} ${c.mute === 'none' && !on ? 'off' : ''}`} aria-current={on} onClick={() => goConv(c.id)} onContextMenu={e => { e.preventDefault(); channelMenu({ x: e.clientX, y: e.clientY }, c, t.me) }}>
-      {c.kind === 'dm' ? <Avatar p={p ?? t.me} k="s" dot /> : <span style={{ width: 20, display: 'grid', placeItems: 'center' }}><Icon n={c.kind === 'private' ? 'lock' : 'hash'} s={15} /></span>}
+      {c.kind === 'dm' ? <Avatar p={p ?? t.me} k="s" dot /> : <span className="lead"><Icon n={c.kind === 'private' ? 'lock' : 'hash'} s={16} /></span>}
       <span className="cut grow">{t.title(c)}{c.kind === 'dm' && p?.emoji && others.length === 1 ? <span style={{ marginLeft: 6 }}><Emoji e={p.emoji} /></span> : null}</span>
       {live > 0 && <span className="live"><Icon n="headset" s={11} />{live}</span>}{drafted && <Icon n="edit" s={13} />}{c.mute === 'none' && !live && <Icon n="bell-off" s={13} />}
       {!on && (c.kind === 'dm' ? c.count : c.mentions) > 0 && <span className="badge">{c.kind === 'dm' ? c.count : c.mentions}</span>}</button>
@@ -107,28 +104,26 @@ function Side() {
   const section = (k: string, l: string, list: Channel[], add?: () => void, addLabel = '') => {
     const shown = (shut[k] ? list.filter(c => isNew(c) || c.id === here) : only ? list.filter(c => isNew(c) || c.id === here) : list)
     if (!list.length && !add) return null
-    return <section key={k}><div className="sec"><button aria-expanded={!shut[k]} onClick={() => fold(k)}><Icon n={shut[k] ? 'chevron-right' : 'chevron-down'} s={12} /><span className="cut">{l}</span></button>{add && <IconButton n="plus" label={addLabel} s={14} onClick={add} />}</div>{shown.map(row)}</section>
+    return <section key={k}><div className="sec"><button aria-expanded={!shut[k]} onClick={() => fold(k)}><span className="cut">{l}</span><Icon n={shut[k] ? 'chevron-right' : 'chevron-down'} s={10} /></button>{add && <IconButton n="plus" label={addLabel} s={14} onClick={add} />}</div>{shown.map(row)}</section>
   }
-  const total = up?.reduce((n, x) => n + x.count, 0) ?? 0, keeper = t.s.keepers[0]
-  const waiting = t.s.people.filter(p => p.active && !p.online && !p.bot && !p.me).length, others = t.s.people.filter(p => p.active && !p.me && !p.bot)
-  const lost = keeper && !keeper.online && !t.s.people.some(p => p.online && !p.me)
+  const total = up?.length ?? 0, others = t.s.people.filter(p => p.active && !p.me && !p.bot)
   return <aside className="side" aria-label="Conversations">
     <header><button className="row g8 grow" style={{ minWidth: 0 }} onClick={e => menu({ el: e.currentTarget }, [
       t.s.canInvite && { label: 'Invite people', icon: 'user-plus', run: () => openModal(<InviteDialog />) }, { label: 'Workspace settings', icon: 'settings', run: () => go(['settings', 'workspace']) }, { label: 'Browse channels', icon: 'hash', run: () => openModal(<Browse />) }, { label: 'People', icon: 'users', run: () => go(['people']) }, '-',
-      { label: 'Always-on device', icon: 'server', run: () => go(['settings', 'keeper']) }, { label: 'Your devices', icon: 'laptop', run: () => go(['settings', 'devices']) }, { label: 'Import or export', icon: 'download', run: () => go(['settings', 'data']) }])}><h3 className="cut">{t.s.name}</h3><Icon n="chevron-down" s={14} /></button>
+      { label: 'Network and copies', icon: 'network', run: () => go(['net']) }, { label: 'Always-on device', icon: 'server', run: () => go(['settings', 'keeper']) }, { label: 'Your devices', icon: 'laptop', run: () => go(['settings', 'devices']) }, { label: 'Import or export', icon: 'download', run: () => go(['settings', 'data']) }])}><h3 className="cut">{t.s.name}</h3><Icon n="chevron-down" s={12} /></button>
       <IconButton n="filter" label={only ? 'Show all conversations' : 'Show only unread'} big on={only} onClick={() => setOnly(!only)} /><IconButton n="edit" label="New message" k={combo('Ctrl Alt N')} big onClick={() => openModal(<NewMessage />)} /></header>
     <nav className="scroll">
-      <button className={'cc ' + (route[0] === 'up' ? 'on' : '')} onClick={() => go(['up'])}><Icon n={total ? 'bolt' : 'check'} s={18} /><span className="grow"><span className="strong" style={{ display: 'block', fontSize: 14, lineHeight: '18px' }}>Catch up</span><span className="meta" style={{ display: 'block' }}>{total ? `${total} new in ${plural(up!.length, 'place')}` : 'Nothing new'}</span></span><span className="kbd">U</span></button>
-      <button className={'nav ' + (route[0] === 'threads' ? 'on' : t.s.threads ? 'bold' : '')} onClick={() => go(['threads'])}><span style={{ width: 20, display: 'grid', placeItems: 'center' }}><Icon n="thread" /></span><span className="grow">Threads</span>{t.s.threads > 0 && route[0] !== 'threads' && <span className="badge">{t.s.threads}</span>}</button>
-      <button className={'nav ' + (route[0] === 'drafts' ? 'on' : '')} onClick={() => go(['drafts'])}><span style={{ width: 20, display: 'grid', placeItems: 'center' }}><Icon n="edit" s={15} /></span><span className="grow">Drafts and scheduled</span>{t.s.drafts > 0 && <span className="meta" style={{ color: 'inherit' }}>{t.s.drafts}</span>}</button>
+      <button className={'nav catch ' + (route[0] === 'up' ? 'on' : total ? 'bold' : '')} onClick={() => go(['up'])} {...tip(total ? `${plural(total, 'place')} with something new` : 'Nothing new', 'U')}><span className="lead"><Icon n="inbox" s={18} /></span><span className="grow">Catch up</span>{total > 0 && <span className="badge">{total}</span>}</button>
+      <button className={'nav ' + (route[0] === 'threads' ? 'on' : t.s.threads ? 'bold' : '')} onClick={() => go(['threads'])}><span className="lead"><Icon n="thread" s={18} /></span><span className="grow">Threads</span>{t.s.threads > 0 && route[0] !== 'threads' && <span className="badge">{t.s.threads}</span>}</button>
+      <button className={'nav ' + (route[0] === 'drafts' ? 'on' : '')} onClick={() => go(['drafts'])}><span className="lead"><Icon n="edit" s={18} /></span><span className="grow">Drafts and scheduled</span>{t.s.drafts > 0 && <span className="meta" style={{ color: 'inherit' }}>{t.s.drafts}</span>}</button>
       {section('star', 'Starred', star)}
       {section('ch', 'Channels', chans, t.me.role === 'guest' ? undefined : () => openModal(<NewChannel />), 'New channel')}
-      {t.me.role !== 'guest' && !only && !shut.ch && t.s.channels.some(c => c.kind === 'public' && !c.joined && !c.archived) && <button className="nav off" onClick={() => openModal(<Browse />)}><span style={{ width: 20, display: 'grid', placeItems: 'center' }}><Icon n="search" s={14} /></span>Find more channels</button>}
+      {t.me.role !== 'guest' && !only && !shut.ch && t.s.channels.some(c => c.kind === 'public' && !c.joined && !c.archived) && <button className="nav off" onClick={() => openModal(<Browse />)}><span className="lead"><Icon n="plus" s={14} /></span>Find more channels</button>}
       {section('dm', 'Direct messages', dms, () => openModal(<NewMessage />), 'New message')}
-      {others.length === 0 && t.s.canInvite && <button className="cc" style={{ marginTop: 12 }} onClick={() => openModal(<InviteDialog />)}><Icon n="user-plus" s={18} /><span className="grow"><span className="strong" style={{ display: 'block', fontSize: 14 }}>Invite your team</span><span className="small muted">You are the only one here</span></span></button>}
+      {others.length === 0 && t.s.canInvite && <button className="cc" style={{ marginTop: 16 }} onClick={() => openModal(<InviteDialog />)}><Icon n="user-plus" s={20} /><span className="grow small"><span className="strong" style={{ display: 'block' }}>Invite your team</span><span className="muted">You are the only one here</span></span></button>}
     </nav>
     {call && <Dock />}
-    <button style={{ textAlign: 'left' }} onClick={() => go(['settings', 'keeper'])}><footer><Icon n="server" s={18} /><span className="grow small">{keeper ? <><span className="strong" style={{ display: 'block' }}>{keeper.name} is {keeper.online ? 'on' : 'out of reach'}</span><span className="muted">{lost && keeper.last ? `Last seen ${whenLong(keeper.last)}` : keeper.online ? waiting ? `Holds messages for ${plural(waiting, 'person', 'people')}` : 'Everyone is up to date' : 'Messages pass between people for now'}</span></> : <><span className="strong" style={{ display: 'block' }}>No always-on device</span><span className="muted">Add one for people in other time zones</span></>}</span></footer></button>
+    <Sync />
     <Grab name="side" min={220} max={420} from="left" />
   </aside>
 }
@@ -137,7 +132,7 @@ export function Browse() {
   const t = useTeam()
   const [q, setQ] = useState(''), [arch, setArch] = useState(false)
   const list = t.s.channels.filter(c => c.kind !== 'dm' && c.archived === arch && (c.name + ' ' + c.topic).toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.people.length - a.people.length || a.name.localeCompare(b.name))
-  return <Dialog title="Channels" foot={t.me.role !== 'guest' && <button className="btn gold" onClick={() => { closeModal(); openModal(<NewChannel />) }}><Icon n="plus" />New channel</button>}><div className="row g8"><input autoFocus className="grow" value={q} placeholder="Find a channel" aria-label="Find a channel" onChange={e => setQ(e.target.value)} />{t.s.channels.some(c => c.archived) && <div className="seg" style={{ height: 40 }}><button style={{ height: 38 }} className={!arch ? 'on' : ''} onClick={() => setArch(false)}>Open</button><button style={{ height: 38 }} className={arch ? 'on' : ''} onClick={() => setArch(true)}>Archived</button></div>}</div>
+  return <Dialog title="Channels" foot={t.me.role !== 'guest' && <button className="btn go" onClick={() => { closeModal(); openModal(<NewChannel />) }}><Icon n="plus" />New channel</button>}><div className="row g8"><input autoFocus className="grow" value={q} placeholder="Find a channel" aria-label="Find a channel" onChange={e => setQ(e.target.value)} />{t.s.channels.some(c => c.archived) && <div className="seg" style={{ alignSelf: 'center' }}><button className={!arch ? 'on' : ''} onClick={() => setArch(false)}>Open</button><button className={arch ? 'on' : ''} onClick={() => setArch(true)}>Archived</button></div>}</div>
     <div className="list1">{list.map(c => <div key={c.id} className="row g12" style={{ padding: '10px 12px' }}><button className="grow row g12" style={{ minWidth: 0 }} onClick={() => { closeModal(); goConv(c.id) }}><ChanIcon c={c} s={18} /><span className="grow"><span className="strong">{c.name}</span><span className="small muted cut" style={{ display: 'block' }}>{c.topic || plural(c.people.length, 'person', 'people')}</span></span></button>{c.kind === 'public' && <button className="btn" onClick={() => act('follow', { conv: c.id, on: !c.joined })}>{c.joined ? 'Following' : 'Follow'}</button>}</div>)}{!list.length && <div className="muted" style={{ padding: 14 }}>No channels match.</div>}</div></Dialog>
 }
 
@@ -145,11 +140,11 @@ export function Browse() {
 
 const KEYS: [string, [string, string][]][] = [
   ['Get around', [['Ctrl K', 'Search or run a command'], ['U', 'Catch up'], ['Alt ↑ or ↓', 'Next conversation'], ['Alt Shift ↑ or ↓', 'Next unread conversation'], ['Alt ← or →', 'Back and forward'], ['Ctrl 1 to 9', 'Change workspace'], ['Ctrl Shift D', 'Show or hide the sidebar'], ['Esc', 'Close, or mark as read']]],
-  ['On a message under the pointer', [['R', 'React'], ['T', 'Reply in a thread'], ['E', 'Edit'], ['S', 'Save for later'], ['H', 'Remind me'], ['F', 'Forward'], ['P', 'Pin'], ['W', 'See who has it'], ['U', 'Mark unread from here'], ['Delete', 'Delete']]],
+  ['On a message under the pointer', [['R', 'React'], ['T', 'Reply in a thread'], ['E', 'Edit'], ['S', 'Save for later'], ['H', 'Remind me'], ['F', 'Forward'], ['P', 'Pin'], ['W', 'Details: who has it, and the proof'], ['U', 'Mark unread from here'], ['Delete', 'Delete']]],
   ['Writing', [['Enter', 'Send'], ['Shift Enter', 'New line'], ['↑', 'Edit your last message'], ['Ctrl B, I, U', 'Bold, italic, link'], ['Ctrl Shift 7, 8, 9', 'Numbered list, list, checklist'], ['@  #  :  /', 'People, channels, emoji, commands']]],
   ['Everywhere', [['Ctrl Alt N', 'New message'], ['Ctrl Shift Y', 'Set a status'], ['Ctrl F', 'Search this conversation'], ['Ctrl Shift H', 'Start or join the huddle'], ['Ctrl Shift M', 'Mute or unmute in a huddle'], ['Ctrl ,', 'Settings']]],
 ]
-export const Keys = () => <Dialog title="Keyboard shortcuts"><div className="col g20">{KEYS.map(([l, k]) => <section key={l} className="col g8"><div className="label muted">{l}</div>{k.map(([a, b]) => <div className="row g12" key={a}><span className="grow">{b}</span><span className="kbd">{combo(a)}</span></div>)}</section>)}</div></Dialog>
+export const Keys = () => <Dialog wide title="Keyboard shortcuts"><div className="short">{KEYS.map(([l, k]) => <section key={l}><h4>{l}</h4>{k.map(([a, b]) => <div className="row g12" key={a}><span className="grow">{b}</span><span className="kbd">{combo(a)}</span></div>)}</section>)}</div></Dialog>
 
 function useKeys() {
   const t = useTeam(), team = useRef(t)

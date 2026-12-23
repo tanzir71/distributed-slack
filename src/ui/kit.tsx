@@ -7,7 +7,7 @@ import type { Names } from './text.ts'
 
 const raw = import.meta.glob('./icons/*.svg', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
 const icons = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k.slice(8, -4), v.replace(/^[\s\S]*?<svg[^>]*>|<\/svg>\s*$/g, '')]))
-export const Icon = ({ n, s = 16 }: { n: string; s?: number }) => <svg viewBox="0 0 24 24" width={s} height={s} fill="currentColor" aria-hidden dangerouslySetInnerHTML={{ __html: icons[n] ?? icons.square }} />
+export const Icon = ({ n, s = 16 }: { n: string; s?: number }) => <svg viewBox="0 0 256 256" width={s} height={s} fill="currentColor" aria-hidden dangerouslySetInnerHTML={{ __html: icons[n] ?? icons.square }} />
 
 /** A label that shows on hover, with its key. It is also the name for screen readers. */
 export const tip = (label: string, key = '') => ({ 'data-tip': label + (key ? '|' + key : ''), 'aria-label': label })
@@ -41,9 +41,19 @@ export function TeamProvider({ s, children }: { s: Summary; children: ReactNode 
 export const initials = (n: string) => { const w = n.replace(/[^\p{L}\p{N}\s]/gu, '').trim().split(/\s+/); return ((w[0]?.[0] ?? '?') + (w.length > 1 ? w.at(-1)![0] : w[0]?.[1] ?? '')).toUpperCase() }
 export function Avatar({ p, k = '', dot, name }: { p?: Person; k?: string; dot?: boolean; name?: string }) {
   const n = p?.name ?? name ?? '?'
-  const style = p?.photo ? { backgroundImage: `url(${p.photo})`, color: 'transparent' } : { background: `var(--av${((p?.tone || n.length) + 6) % 7 + 1})` }
-  return <span className={'av ' + k} style={style} aria-hidden>{p?.photo ? '' : initials(n)}{dot && p && <i className={'dot ' + (!p.online ? 'off' : p.away ? 'away' : '')} />}</span>
+  return <span className={`av t${((p?.tone || n.length) + 6) % 7 + 1} ${p?.photo ? 'photo' : ''} ${k}`} style={p?.photo ? { backgroundImage: `url(${p.photo})` } : undefined} aria-hidden>{p?.photo ? '' : initials(n)}{dot && p && <i className={'dot ' + (!p.online ? 'off' : p.away ? 'away' : '')} />}</span>
 }
+const LOCK = 'M12 2.5A4.75 4.75 0 0 0 7.25 7.25V10H6.5A2 2 0 0 0 4.5 12v7.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V12a2 2 0 0 0-2-2h-.75V7.25A4.75 4.75 0 0 0 12 2.5Zm2.5 7.5h-5V7.25a2.5 2.5 0 0 1 5 0Z'
+const SOLID = {
+  laptop: 'M6 4.5A2.5 2.5 0 0 0 3.5 7v9h17V7A2.5 2.5 0 0 0 18 4.5ZM1.5 17.5h21V18a2.5 2.5 0 0 1-2.5 2.5H4A2.5 2.5 0 0 1 1.5 18Z',
+  desktop: 'M4.5 3.5A2.5 2.5 0 0 0 2 6v8.5A2.5 2.5 0 0 0 4.5 17h15a2.5 2.5 0 0 0 2.5-2.5V6a2.5 2.5 0 0 0-2.5-2.5ZM10 18.25h4V19.5h2.5V21h-9V19.5H10Z',
+  keeper: 'M4.5 3.5A2.5 2.5 0 0 0 2 6v8.5A2.5 2.5 0 0 0 4.5 17h15a2.5 2.5 0 0 0 2.5-2.5V6a2.5 2.5 0 0 0-2.5-2.5ZM12 5.7a2.3 2.3 0 0 0-2.3 2.3v1.2h-.5v4.6h5.6V9.2h-.5V8A2.3 2.3 0 0 0 12 5.7Zm-1 3.5V8a1 1 0 0 1 2 0v1.2ZM10 18.25h4V19.5h2.5V21h-9V19.5H10Z',
+}
+const kindOf = (kind: string) => (kind === 'keeper' || kind === 'server' ? 'keeper' : kind === 'desktop' ? 'desktop' : 'laptop')
+/** People are round and devices are square, everywhere. */
+export const Dev = ({ kind, on = true, k = '' }: { kind: string; on?: boolean; k?: string }) => { const s = k === 's' ? 13 : k === 'l' ? 26 : 17; return <span className={`dev ${k} ${on ? '' : 'off'}`} aria-hidden><svg viewBox="0 0 24 24" width={s} height={s} fill="currentColor"><path fillRule="evenodd" d={SOLID[kindOf(kind)]} /></svg></span> }
+/** A device as it stands on a desk: its owner on the screen, or only a lock where nobody can read. */
+export const Machine = ({ kind, p, on = true, big }: { kind: string; p?: Person; on?: boolean; big?: boolean }) => { const k = kindOf(kind); return <span className={`mach ${k === 'laptop' ? 'lap' : 'pc'} ${on ? '' : 'off'} ${big ? 'big' : ''}`} aria-hidden><span className="lid">{k === 'keeper' || !p ? <span className="scr lock"><svg viewBox="0 0 24 24" fill="currentColor"><path d={LOCK} /></svg></span> : <Avatar p={p} k="scr" />}</span><span className="foot" /></span> }
 export const Faces = ({ ids, k = 's', max = 3 }: { ids: string[]; k?: string; max?: number }) => { const t = useTeam(); return <span className="faces">{ids.slice(0, max).map(i => <Avatar key={i} p={t.people.get(i)} k={k} />)}</span> }
 export const ChanIcon = ({ c, s = 16 }: { c: Channel; s?: number }) => { const t = useTeam(); const o = t.others(c); return c.kind === 'dm' ? <Avatar p={o[0] ?? t.me} k={s < 20 ? 's' : 'm'} dot /> : <Icon n={c.archived ? 'folder' : c.kind === 'private' ? 'lock' : 'hash'} s={s} /> }
 /** Team emoji show as a picture, or as a small word when they have none. */
@@ -134,7 +144,7 @@ export function Dialog({ title, children, foot, wide, onClose = closeModal }: { 
   </div>
 }
 export function Confirm({ title, text, yes, bad, run }: { title: string; text: ReactNode; yes: string; bad?: boolean; run: () => unknown }) {
-  return <Dialog title={title} foot={<><button className="btn" onClick={closeModal}>Cancel</button><button autoFocus className={'btn ' + (bad ? 'danger fill' : 'gold')} onClick={() => { closeModal(); run() }}>{yes}</button></>}><div className="muted">{text}</div></Dialog>
+  return <Dialog title={title} foot={<><button className="btn" onClick={closeModal}>Cancel</button><button autoFocus className={'btn ' + (bad ? 'danger fill' : 'go')} onClick={() => { closeModal(); run() }}>{yes}</button></>}><div className="muted">{text}</div></Dialog>
 }
 export const Field = ({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) => <label className="fld"><span>{label}</span>{children}{note && <small>{note}</small>}</label>
 export function CopyBox({ text }: { text: string }) {
@@ -158,7 +168,7 @@ export function PeoplePicker({ v, set, skip = [], max = 50, hint = 'Type a name'
       {!found.length && <div className="small muted" style={{ padding: 10 }}>{q ? 'Nobody by that name.' : 'Everyone is already here.'}</div>}</div>
   </div>
 }
-export const Empty = ({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) => <div className="empty"><Icon n={icon} s={28} /><h2>{title}</h2><div className="muted col g12" style={{ alignItems: 'flex-start' }}>{children}</div></div>
+export const Empty = ({ icon, title, children }: { icon: string; title: string; children?: ReactNode }) => <div className="empty"><Icon n={icon} s={22} /><h2>{title}</h2><div className="muted col g12" style={{ alignItems: 'flex-start' }}>{children}</div></div>
 
 /** If something inside fails to draw, only this part is lost, not the whole window. A new `k` tries again. */
 export class Safe extends Component<{ k?: unknown; small?: boolean; children: ReactNode }, { bad: boolean; k: unknown }> {
@@ -168,7 +178,7 @@ export class Safe extends Component<{ k?: unknown; small?: boolean; children: Re
   componentDidCatch(e: unknown) { console.error(e) }
   render() {
     if (!this.state.bad) return this.props.children
-    if (this.props.small) return <div className="muted small" style={{ padding: "6px 20px 6px 68px" }}>This message cannot be shown.</div>
+    if (this.props.small) return <div className="muted small" style={{ padding: "6px 20px 6px 66px" }}>This message cannot be shown.</div>
     return <Empty icon="info" title="This page ran into a problem"><span>Your messages are safe on this computer.</span><button className="btn" onClick={() => this.setState({ bad: false })}>Try again</button></Empty>
   }
 }
@@ -214,7 +224,7 @@ export function Layers() {
   return <>
     {modal.map(m => <div key={m.key}>{m.el}</div>)}
     <MenuBox /><Tip />
-    <div className="toasts" role="status" aria-live="polite">{toasts.map(t => <div key={t.id} className={'isle toast ' + (t.bad ? 'bad' : '')}><span>{t.text}</span>{t.undo && <button onClick={() => { dropToast(t.id); t.undo!() }}>{t.action ?? 'Undo'}</button>}<button aria-label="Dismiss" style={{ color: 'var(--f-muted)' }} onClick={() => dropToast(t.id)}><Icon n="x" s={14} /></button></div>)}</div>
+    <div className="toasts" role="status" aria-live="polite">{toasts.map(t => <div key={t.id} className={'isle toast ' + (t.bad ? 'bad' : '')}><span>{t.text}</span>{t.undo && <button onClick={() => { dropToast(t.id); t.undo!() }}>{t.action ?? 'Undo'}</button>}<button aria-label="Dismiss" onClick={() => dropToast(t.id)}><Icon n="x" s={14} /></button></div>)}</div>
   </>
 }
 

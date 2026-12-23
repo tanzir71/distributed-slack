@@ -47,12 +47,12 @@ export function PickTime({ title, yes, run }: { title: string; yes: string; run:
   const d = new Date(Date.now() + 3_600_000), z = (n: number) => String(n).padStart(2, '0')
   const [v, set] = useState(`${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:00`)
   const at = new Date(v).getTime(), bad = !(at > Date.now())
-  return <Dialog title={title} foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn gold" disabled={bad} onClick={() => { closeModal(); run(at) }}>{yes}</button></>}><Field label="Day and time" note={bad ? 'Choose a time that has not passed.' : undefined}><input type="datetime-local" value={v} onChange={e => set(e.target.value)} /></Field></Dialog>
+  return <Dialog title={title} foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn go" disabled={bad} onClick={() => { closeModal(); run(at) }}>{yes}</button></>}><Field label="Day and time" note={bad ? 'Choose a time that has not passed.' : undefined}><input type="datetime-local" value={v} onChange={e => set(e.target.value)} /></Field></Dialog>
 }
 function PollDialog({ conv, thread }: { conv: string; thread?: string }) {
   const [q, setQ] = useState(''), [o, setO] = useState(['', '']), [many, setMany] = useState(false)
   const ok = q.trim() && o.filter(x => x.trim()).length > 1
-  return <Dialog title="Ask with a poll" foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn gold" disabled={!ok} onClick={async () => { if (await act('send', { conv, text: '', thread, poll: { q, options: o, many } })) closeModal() }}>Send poll</button></>}>
+  return <Dialog title="Ask with a poll" foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn go" disabled={!ok} onClick={async () => { if (await act('send', { conv, text: '', thread, poll: { q, options: o, many } })) closeModal() }}>Send poll</button></>}>
     <Field label="Question"><input autoFocus value={q} maxLength={300} onChange={e => setQ(e.target.value)} placeholder="Start at 06:15 on Thursday?" /></Field>
     <div className="fld"><span>Answers</span>{o.map((x, i) => <div className="row g8" key={i}><input className="grow" aria-label={`Answer ${i + 1}`} value={x} maxLength={100} onChange={e => setO(o.map((y, j) => (j === i ? e.target.value : y)))} onKeyDown={e => { if (e.key === 'Enter' && o.length < 10) { e.preventDefault(); setO([...o, '']) } }} />{o.length > 2 && <IconButton n="x" label="Remove" onClick={() => setO(o.filter((_, j) => j !== i))} />}</div>)}{o.length < 10 && <button className="link" style={{ alignSelf: 'flex-start' }} onClick={() => setO([...o, ''])}>Add an answer</button>}</div>
     <div className="line"><div>People can pick more than one</div><Switch on={many} set={setMany} label="People can pick more than one" /></div>
@@ -83,7 +83,7 @@ export function Composer({ conv, c, thread = '', place, edit, done, drop, focus 
   const [pop, setPop] = useState<Pop>(null)
   const popRef = useRef<Pop>(null); popRef.current = pop
   const [parts, setParts] = useState<Part[]>([]), [cards, setCards] = useState<LinkCard[]>([]), [also, setAlso] = useState(false), [on, setOn] = useState(false), [rec, setRec] = useState(false), [sending, setSending] = useState(false)
-  const [fmt, setFmt] = useState(() => localStorage.getItem('fmt') !== '0' && !thread && !edit && !slim)
+  const [fmt, setFmt] = useState(() => localStorage.getItem('fmt') === '1' && !thread && !edit && !slim)
   const seen = useRef(new Set<string>()), saveTimer = useRef(0), typed = useRef(0), sendRef = useRef<(at?: number) => void>(() => {}), loaded = useRef(false)
   const picker = useRef<HTMLInputElement>(null), box = useRef<HTMLDivElement>(null)
   const enterSends = useRef(true); enterSends.current = h?.settings.enterSends ?? true
@@ -278,20 +278,20 @@ export function Composer({ conv, c, thread = '', place, edit, done, drop, focus 
     {rec ? <Recorder cancel={() => setRec(false)} done={async (f, secs, wave) => { setRec(false); const u = upload(f, () => {}); try { const ref = await u.done; await api('send', { conv, thread: thread || undefined, text: '', files: [{ ...ref, secs, wave }] }); onSent?.() } catch (e) { toast((e as Error).message, { bad: true }) } }} /> :
     <div className={'comp ' + (on ? 'focus ' : '') + (slim ? 'slim' : '')}>
       {fmt && editor && st && <div className="fmt">{F('bold', 'Bold', 'Ctrl B', st.bold, () => ch().toggleBold().run())}{F('italic', 'Italic', 'Ctrl I', st.italic, () => ch().toggleItalic().run())}{F('strike', 'Strike through', 'Ctrl Shift S', st.strike, () => ch().toggleStrike().run())}<i />{F('link', 'Link', 'Ctrl U', st.link, setLink)}{F('list-number', 'Numbered list', 'Ctrl Shift 7', st.ol, () => ch().toggleOrderedList().run())}{F('list', 'List', 'Ctrl Shift 8', st.ul, () => ch().toggleBulletList().run())}{F('checklist', 'Checklist', 'Ctrl Shift 9', st.todo, () => ch().toggleTaskList().run())}<i />{F('quote', 'Quote', 'Ctrl Shift B', st.quote, () => ch().toggleBlockquote().run())}{F('code', 'Code', 'Ctrl E', st.code, () => ch().toggleCode().run())}{F('code-block', 'Code block', 'Ctrl Alt C', st.pre, () => ch().toggleCodeBlock().run())}</div>}
-      <EditorContent editor={editor} className={onlyEmoji(editor && !editor.isDestroyed ? editor.getText() : '') ? 'big' : ''} />
+      <div className="line1">
+        {!edit && !slim && <IconButton n="plus" label="Add something" s={18} big onClick={e => menu({ el: e.currentTarget, up: true }, [{ label: 'Files or pictures', icon: 'attach', run: () => picker.current?.click() }, { label: 'Poll', icon: 'poll', run: () => openModal(<PollDialog conv={conv} thread={thread || undefined} />) }, { label: 'Voice message', icon: 'mic', run: () => setRec(true) }, { label: 'Shared note', icon: 'notes', run: () => void command('/note') }, { label: 'Reminder', icon: 'clock', run: () => editor?.chain().focus().insertContent('/remind ').run() }, { label: 'Code block', icon: 'code-block', run: () => ch().toggleCodeBlock().run() }])} />}
+        <EditorContent editor={editor} className={'grow ' + (onlyEmoji(editor && !editor.isDestroyed ? editor.getText() : '') ? 'big' : '')} />
+        <div className="acts">
+          {!slim && <IconButton n="text" label={fmt ? 'Hide formatting' : 'Show formatting'} s={18} big on={fmt} onClick={() => { setFmt(!fmt); localStorage.setItem('fmt', fmt ? '0' : '1') }} />}
+          <IconButton n="react" label="Emoji" s={18} big onClick={e => pickEmoji({ el: e.currentTarget, up: true }, x => editor?.chain().focus().insertContent(x + ' ').run())} />
+          {!edit && <><IconButton n="attach" label="Attach files" s={18} big className={thread ? 'hidden' : ''} onClick={() => picker.current?.click()} /><IconButton n="mic" label="Voice message" s={18} big className="facts" onClick={() => setRec(true)} /></>}
+          <input ref={picker} type="file" multiple hidden onChange={e => { add([...(e.target.files ?? [])]); e.target.value = '' }} />
+          {edit ? <><button className="btn" onClick={done}>Cancel</button><button className="btn go" onClick={() => sendRef.current()}>Save</button></> :
+            <div className="send"><button {...tip(sending ? 'Finishing the files' : 'Send', enterSends.current ? 'Enter' : combo('Ctrl Enter'))} disabled={!can || sending} onClick={() => sendRef.current()}><Icon n="send-fill" s={18} /></button><button {...tip('Send later')} disabled={!can || sending} onClick={e => laterMenu(e.currentTarget)}><Icon n="chevron-down" s={12} /></button></div>}
+        </div>
+      </div>
       {!!(parts.length || cards.length) && <div className="tray">{parts.map(p => <div className="it" key={p.id}>{p.url ? <img src={p.url} alt="" /> : <span className="ext">{p.name.split('.').pop()!.slice(0, 4).toUpperCase()}</span>}<span className="cut">{p.name}</span><IconButton n="x" s={12} label="Remove" onClick={() => { p.stop(); setParts(parts.filter(x => x !== p)) }} />{!p.ref && <span className="prog" style={{ width: p.part * 100 + '%' }} />}</div>)}
         {cards.map(x => <div className="it" key={x.url} style={{ maxWidth: 320 }}>{x.img ? <img src={x.img} alt="" /> : <span className="ext"><Icon n="link" /></span>}<span className="col" style={{ minWidth: 0 }}><span className="cut label">{x.title}</span><span className="cut faint">{x.site}</span></span><IconButton n="x" s={12} label="Leave out the preview" onClick={() => setCards(cards.filter(y => y !== x))} /></div>)}</div>}
-      <div className="acts">
-        {!edit && !slim && <IconButton n="plus" label="Add something" onClick={e => menu({ el: e.currentTarget, up: true }, [{ label: 'Files or pictures', icon: 'attach', run: () => picker.current?.click() }, { label: 'Poll', icon: 'poll', run: () => openModal(<PollDialog conv={conv} thread={thread || undefined} />) }, { label: 'Voice message', icon: 'mic', run: () => setRec(true) }, { label: 'Shared note', icon: 'notes', run: () => void command('/note') }, { label: 'Reminder', icon: 'clock', run: () => editor?.chain().focus().insertContent('/remind ').run() }, { label: 'Code block', icon: 'code-block', run: () => ch().toggleCodeBlock().run() }])} />}
-        {!slim && <IconButton n="text" label={fmt ? 'Hide formatting' : 'Show formatting'} on={fmt} onClick={() => { setFmt(!fmt); localStorage.setItem('fmt', fmt ? '0' : '1') }} />}
-        <IconButton n="react" label="Emoji" onClick={e => pickEmoji({ el: e.currentTarget, up: true }, x => editor?.chain().focus().insertContent(x + ' ').run())} />
-        {!slim && <IconButton n="at" label="Mention someone" onClick={() => editor?.chain().focus().insertContent((editor.getText().endsWith(' ') || editor.isEmpty ? '' : ' ') + '@').run()} />}
-        {!edit && <><IconButton n="attach" label="Attach files" onClick={() => picker.current?.click()} /><IconButton n="mic" label="Voice message" onClick={() => setRec(true)} />{!thread && !slim && <IconButton n="poll" label="Poll" className="facts" onClick={() => openModal(<PollDialog conv={conv} />)} />}</>}
-        <input ref={picker} type="file" multiple hidden onChange={e => { add([...(e.target.files ?? [])]); e.target.value = '' }} />
-        {!slim && <span className="grow" />}
-        {edit ? <div className="row g8"><button className="btn" onClick={done}>Cancel</button><button className="btn gold" onClick={() => sendRef.current()}>Save</button></div> :
-          <div className="send"><button {...tip(sending ? 'Finishing the files' : 'Send', enterSends.current ? 'Enter' : combo('Ctrl Enter'))} disabled={!can || sending} onClick={() => sendRef.current()}><Icon n="send" /></button><button {...tip('Send later')} disabled={!can || sending} onClick={e => laterMenu(e.currentTarget)}><Icon n="chevron-down" s={14} /></button></div>}
-      </div>
     </div>}
     {thread && !edit && <label className="row g8 small muted" style={{ marginTop: 8, cursor: 'pointer', width: 'fit-content' }}><input type="checkbox" checked={also} onChange={e => setAlso(e.target.checked)} />Also send to {c?.kind === 'dm' ? 'the conversation' : c?.name}</label>}
     {pop && <Popup pop={pop} set={setPop} />}
@@ -301,7 +301,7 @@ export function Composer({ conv, c, thread = '', place, edit, done, drop, focus 
 function LinkDialog({ v, run }: { v: string; run: (v: string) => void }) {
   const [x, set] = useState(v)
   const ok = () => { const u = x.trim(); closeModal(); run(u && !/^(https?:|mailto:)/i.test(u) ? 'https://' + u : u) }
-  return <Dialog title="Link" foot={<>{v && <button className="btn danger" onClick={() => { closeModal(); run('') }}>Remove link</button>}<button className="btn gold" onClick={ok}>Save</button></>}><Field label="Web address"><input autoFocus value={x} onChange={e => set(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') ok() }} placeholder="https://" /></Field></Dialog>
+  return <Dialog title="Link" foot={<>{v && <button className="btn danger" onClick={() => { closeModal(); run('') }}>Remove link</button>}<button className="btn go" onClick={ok}>Save</button></>}><Field label="Web address"><input autoFocus value={x} onChange={e => set(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') ok() }} placeholder="https://" /></Field></Dialog>
 }
 
 function Recorder({ cancel, done }: { cancel: () => void; done: (f: File, secs: number, wave: number[]) => void }) {
@@ -335,7 +335,7 @@ function Recorder({ cancel, done }: { cancel: () => void; done: (f: File, secs: 
     return () => { gone = true; clearInterval(timer); if (r.current?.rec.state === 'recording') r.current.rec.stop() }
   }, [])
   const stop = (keep: boolean) => { if (!r.current) return; r.current.keep = keep; r.current.rec.stop(); if (!keep) cancel() }
-  return <div className="comp focus"><div className="row g12" style={{ padding: 10 }}><button className="btn" onClick={() => stop(false)}><Icon n="trash" />Delete</button><div className="row g2 grow" style={{ height: 30, overflow: 'hidden', justifyContent: 'flex-end' }}>{bars.map((b, i) => <i key={i} style={{ width: 3, height: Math.max(2, b / 128 * 60), maxHeight: 30, background: 'var(--text)', flex: 'none' }} />)}</div><span className="meta">{length(secs)}</span><button className="btn gold" autoFocus onClick={() => stop(true)}><Icon n="send" />Send</button></div></div>
+  return <div className="comp focus"><div className="row g12" style={{ padding: 10 }}><button className="btn" onClick={() => stop(false)}><Icon n="trash" />Delete</button><div className="row g2 grow" style={{ height: 30, overflow: 'hidden', justifyContent: 'flex-end' }}>{bars.map((b, i) => <i key={i} style={{ width: 3, height: Math.max(2, b / 128 * 60), maxHeight: 30, background: 'var(--ink)', flex: 'none' }} />)}</div><span className="meta">{length(secs)}</span><button className="btn go" autoFocus onClick={() => stop(true)}><Icon n="send" />Send</button></div></div>
 }
 
 /** The line under the box: who will get this now, who later, and who is typing. */

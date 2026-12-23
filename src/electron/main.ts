@@ -63,6 +63,10 @@ async function start() {
   if (!hidden) show()
 }
 
+/** The window's own buttons sit on the same colour as the frame around the app. */
+const paint = () => ({ ...(nativeTheme.shouldUseDarkColors ? { color: '#0e1112', symbolColor: '#b5bdb9' } : { color: '#edf0ee', symbolColor: '#474f4b' }), height: 43 })
+nativeTheme.on('updated', () => { if (!win || win.isDestroyed()) return; win.setBackgroundColor(paint().color); if (!mac) win.setTitleBarOverlay(paint()) })
+
 /** Follows settings: theme, tray menu, and staying awake while this computer holds messages for a team. */
 function settle() {
   nativeTheme.themeSource = hub.settings.theme
@@ -94,8 +98,8 @@ function show() {
   if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); return }
   const b = bounds() as ReturnType<typeof bounds> & { max?: boolean }
   const w = win = new BrowserWindow({
-    ...b, minWidth: 640, minHeight: 480, show: false, title: 'Muster', icon: icon('icon'), backgroundColor: '#0f1218',
-    titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 14 }, ...(mac ? {} : { titleBarOverlay: { color: '#0f1218', symbolColor: '#c2c8d1', height: 43 } }),
+    ...b, minWidth: 640, minHeight: 480, show: false, title: 'Muster', icon: icon('icon'), backgroundColor: paint().color,
+    titleBarStyle: 'hidden', trafficLightPosition: { x: 14, y: 14 }, ...(mac ? {} : { titleBarOverlay: paint() }),
     webPreferences: { preload: join(here, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: true },
   })
   w.setMenuBarVisibility(false)

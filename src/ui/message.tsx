@@ -1,6 +1,6 @@
 /** One message, and everything that can be done with it. */
 import { memo, useEffect, useState } from 'react'
-import { act, clock, closeModal, copy, exact, first, go, goMessage, list, openModal, plural, setUi, show, toast, useUi, when, whenLong, type Message } from './lib.ts'
+import { act, clock, closeModal, copy, day, exact, first, go, goMessage, list, openModal, plural, setUi, show, toast, useUi, when, whenLong, type Message } from './lib.ts'
 import { Avatar, Confirm, Dialog, Emoji, Faces, Field, Icon, menu, Safe, tip, useTeam, type Item, type Team } from './kit.tsx'
 import { emojiName, often, pickEmoji, react } from './emoji.tsx'
 import { Attachments, Body } from './reader.tsx'
@@ -31,7 +31,7 @@ function messageMenu(at: Parameters<typeof menu>[0], m: Message, t: Team, edit: 
     { label: m.pinned ? 'Unpin' : 'Pin to this ' + (dm ? 'conversation' : 'channel'), icon: 'pin', k: 'P', run: () => act('pin', { id: m.id, on: !m.pinned }) },
     m.text && { label: 'Copy text', icon: 'copy', k: 'C', run: () => copy(m.text) },
     m.text && { label: 'Start a note from this', icon: 'notes', k: 'N', run: () => toNote(m) },
-    { label: 'See who has this', icon: 'laptop', k: 'W', run: () => show({ k: 'who', id: m.id }) },
+    { label: 'Details and proof', icon: 'seal', k: 'W', run: () => show({ k: 'who', id: m.id }) },
     '-',
     m.canEdit && { label: 'Edit', icon: 'edit', k: 'E', run: edit },
     { label: 'Hide on my devices', icon: 'eye', run: () => { void act('hide', { id: m.id }); toast('Hidden on your devices only') } },
@@ -44,7 +44,7 @@ function ForwardDialog({ m }: { m: Message }) {
   const [q, setQ] = useState(''), [to, setTo] = useState(''), [text, setText] = useState('')
   const all = t.s.channels.filter(c => !c.archived && (c.joined || c.kind === 'dm') && t.title(c).toLowerCase().includes(q.toLowerCase())).sort((a, b) => b.last - a.last)
   const from = t.channels.get(m.conv)
-  return <Dialog title="Forward message" foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn gold" disabled={!to} onClick={async () => { if (await act('forward', { id: m.id, conv: to, text })) { closeModal(); toast('Forwarded', { action: 'Go there', undo: () => go(['c', to]) }) } }}>Forward</button></>}>
+  return <Dialog title="Forward message" foot={<><button className="btn" onClick={closeModal}>Cancel</button><button className="btn go" disabled={!to} onClick={async () => { if (await act('forward', { id: m.id, conv: to, text })) { closeModal(); toast('Forwarded', { action: 'Go there', undo: () => go(['c', to]) }) } }}>Forward</button></>}>
     <div className="fld"><span>To</span><input value={q} placeholder="Find a channel or person" onChange={e => setQ(e.target.value)} /><div className="opts scroll">{all.slice(0, 40).map(c => <button key={c.id} className={to === c.id ? 'on' : ''} onClick={() => setTo(c.id)}>{c.kind === 'dm' ? <Avatar p={t.others(c)[0] ?? t.me} k="m" /> : <Icon n={c.kind === 'private' ? 'lock' : 'hash'} />}<span className="grow cut">{t.title(c)}</span>{to === c.id && <Icon n="check" />}</button>)}</div></div>
     <Field label="Add a message"><textarea value={text} onChange={e => setText(e.target.value)} /></Field>
     <div className="fwd"><div className="label">{t.name(m.person)}</div><div className="small muted cut">{plain(m.text) || m.files[0]?.name || m.poll?.q}</div></div>
@@ -54,24 +54,29 @@ function ForwardDialog({ m }: { m: Message }) {
 
 // --- the row ------------------------------------------------------------------------------------------
 
+/**
+ * How far your last message has got. Silent for a few seconds, and silent again once everyone has it:
+ * a mark on every healthy message teaches people to stop looking. Each square is one person, always in the same place.
+ */
 export function Reach({ m }: { m: Message }) {
-  const t = useTeam(), r = m.reach, c = t.channels.get(m.conv)
-  const others = r.of - 1
-  if (others < 1) return null
-  const got = r.people.filter(p => p !== t.s.me)
-  if (c?.kind === 'dm' && others === 1) {
-    const p = t.others(c)[0]
-    if (!p) return null
-    return <button className="reach" onClick={() => show({ k: 'who', id: m.id })}>{got.length ? <><Icon n="check" s={14} />{first(p.name)} has it</> : <><Icon n="clock" s={14} />{r.kept ? `Waiting on your always-on device for ${first(p.name)}` : `On its way, ${first(p.name)} is ${p.online ? 'connecting' : 'offline'}`}</>}</button>
+  const t = useTeam(), r = m.reach, c = t.channels.get(m.conv), young = Date.now() - m.at < 4000
+  const [, again] = useState(0)
+  useEffect(() => { if (!young) return; const x = setTimeout(again, m.at + 4100 - Date.now(), 1); return () => clearTimeout(x) }, [m.id])
+  if (r.of < 2 || r.n >= r.of || young || !c) return null
+  const open = () => show({ k: 'who', id: m.id }), others = t.others(c), kept = t.s.keepers.length > 0 && r.kept
+  if (others.length === 1) {
+    const p = others[0]
+    return <button className="reach" onClick={open}><Icon n="clock" s={14} />{kept ? `Waiting on your always-on device for ${first(p.name)}` : p.online ? `On its way to ${first(p.name)}` : `Only on this computer. ${first(p.name)} is offline`}</button>
   }
-  if (r.n < 2 && !r.kept) return <button className="reach" onClick={() => show({ k: 'who', id: m.id })}><Icon n="clock" s={14} />{t.s.people.some(p => p.online && p.id !== t.s.me) ? 'Sending' : 'Waits here until someone is online'}</button>
-  return <button className="reach" onClick={() => show({ k: 'who', id: m.id })} data-tip={r.n < r.of ? `Not yet with ${list(c!.people.filter(p => !r.people.includes(p)).slice(0, 4).map(p => first(t.name(p))))}` : 'Everyone has it'}><i>{Array.from({ length: Math.min(12, r.of) }, (_, i) => <b key={i} className={i < Math.round(r.n / r.of * Math.min(12, r.of)) ? 'y' : ''} />)}</i>On {r.n} of {r.of} people's devices{r.kept ? ', and the always-on one' : ''}</button>
+  if (r.n < 2 && !kept) return <button className="reach" onClick={open}><Icon n="clock" s={14} />{t.s.people.some(p => p.online && p.id !== t.s.me) ? 'On its way' : 'Only on this computer until someone is online'}</button>
+  const all = [...c.people].sort((a, b) => Number(b === t.s.me) - Number(a === t.s.me) || t.name(a).localeCompare(t.name(b))), not = all.filter(p => !r.people.includes(p))
+  return <button className="reach" onClick={open} data-tip={`Not yet with ${list(not.slice(0, 4).map(p => first(t.name(p))))}${not.length > 4 ? ` and ${not.length - 4} more` : ''}`}>{all.length <= 16 && <i>{all.map(p => <b key={p} className={r.people.includes(p) ? 'y' : ''} />)}</i>}{r.n} of {r.of} people have it{kept ? ', and the always-on device' : ''}</button>
 }
 function Reactions({ m, t }: { m: Message; t: Team }) {
   const all = Object.entries(m.reactions)
   if (!all.length) return null
   return <div className="reacts">{all.map(([e, who]) => <button key={e} className={who.includes(t.s.me) ? 'mine' : ''} data-tip={`${list(who.map(p => (p === t.s.me ? 'You' : t.name(p))).slice(0, 12))} with :${emojiName(e)}:`} onClick={() => react(t, m.id, e, m.reactions)}><Emoji e={e} /><span className="meta">{who.length}</span></button>)}
-    <button {...tip('React')} style={{ color: 'var(--muted)' }} onClick={x => pickEmoji({ el: x.currentTarget }, e => react(t, m.id, e, m.reactions))}><Icon n="react" /></button></div>
+    <button className="add" {...tip('React')} onClick={x => pickEmoji({ el: x.currentTarget }, e => react(t, m.id, e, m.reactions))}><Icon n="react" /></button></div>
 }
 
 const editing = { id: '' }
@@ -90,10 +95,10 @@ function TheRow({ m, follow, inThread, last, hit, fresh, place }: RowProps) {
   if (m.sys && !m.deleted) return <Sys m={m} t={t} />
   const who = m.as || p?.name || 'Someone', mine = m.person === t.s.me
   return <div id={'m-' + m.id} data-m={m.id} className={`msg ${follow ? 'follow' : ''} ${held ? 'held' : ''} ${hit ? 'hit' : fresh && m.mention ? 'mine-new' : ''} ${m.saved || m.remind ? 'saved' : ''}`} onContextMenu={e => { if (!(e.target as Element).closest('a,input,.tiptap') && !getSelection()?.toString()) hold(e, { x: e.clientX, y: e.clientY }) }}>
-    {(m.pinned || m.remind || (m.also && !inThread) || place) && <div className="flag small muted">{m.pinned && <><Icon n="pin" s={12} />Pinned</>}{!!m.remind && <><Icon n="clock" s={12} />Reminder {whenLong(m.remind)}</>}{m.also && !inThread && <button className="link" onClick={() => reply(m)}>Replied in a thread</button>}{place && c && <button className="link" onClick={() => goMessage(m)}>{c.kind === 'dm' ? t.title(c) : '#' + c.name}{m.thread ? ', in a thread' : ''}</button>}</div>}
-    {follow ? <time className="when meta" title={exact(m.at)}>{clock(m.at)}</time> : <button className="col" style={{ alignSelf: 'start', marginTop: 3 }} aria-label={'About ' + who} onClick={() => !m.as && show({ k: 'person', id: m.person })}><Avatar p={m.as ? undefined : p} name={who} /></button>}
+    {(m.pinned || m.remind || (m.also && !inThread) || place) && <div className="flag small muted">{m.pinned && <><Icon n="pin-fill" s={12} />Pinned</>}{!!m.remind && <><Icon n="clock" s={12} />Reminder {whenLong(m.remind)}</>}{m.also && !inThread && <button className="link" onClick={() => reply(m)}>Replied in a thread</button>}{place && c && <button className="link" onClick={() => goMessage(m)}>{c.kind === 'dm' ? t.title(c) : '#' + c.name}{m.thread ? ', in a thread' : ''}</button>}</div>}
+    {follow ? <time className="when meta" title={exact(m.at)}>{clock(m.at)}</time> : <button className="face" aria-label={'About ' + who} onClick={() => !m.as && show({ k: 'person', id: m.person })}><Avatar p={m.as ? undefined : p} name={who} /></button>}
     <div className="col" style={{ minWidth: 0 }}>
-      {!follow && <div className="who"><button className="cut" onClick={() => !m.as && show({ k: 'person', id: m.person })}>{who}</button>{p?.bot && !m.as && <span className="tag">App</span>}{m.as && <span className="tag" title={`Added by ${p?.name}`}>Imported</span>}{p && !m.as && p.emoji && <span title={p.status}><Emoji e={p.emoji} /></span>}<time className="meta" title={exact(m.at)}>{place ? when(m.at) : clock(m.at)}</time>{m.late && !mine && <span className="tag" data-tip={`Written ${whenLong(m.at)}. It reached this device ${whenLong(m.arrived)}.`}>Arrived {when(m.arrived)}</span>}</div>}
+      {!follow && <div className="who"><button className="cut" onClick={() => !m.as && show({ k: 'person', id: m.person })}>{who}</button>{p?.bot && !m.as && <span className="tag">App</span>}{m.as && <span className="tag" title={`Added by ${p?.name}`}>Imported</span>}{p && !m.as && p.emoji && <span title={p.status}><Emoji e={p.emoji} /></span>}<time className="meta" title={exact(m.at)}>{place ? when(m.at) : clock(m.at)}</time>{m.late && !mine && <span className="tag" data-tip={`Written ${whenLong(m.at)}. It reached this device ${whenLong(m.arrived)}.`}>Arrived {day(m.at) === day(m.arrived) ? clock(m.arrived) : whenLong(m.arrived)}</span>}</div>}
       {m.deleted ? <div className="muted">This message was deleted{m.reach.n < m.reach.of && mine ? `. ${m.reach.n} of ${m.reach.of} people's devices have removed it.` : '.'}</div> : edit ? <div style={{ padding: '4px 0' }}><Composer conv={m.conv} c={c} thread={m.thread} place="Edit your message" edit={m} done={() => { editing.id = ''; setEdit(false) }} /></div> : <>
         {m.text && <Body text={m.text} edited={m.edited} />}
         <Attachments m={m} />
@@ -102,7 +107,7 @@ function TheRow({ m, follow, inThread, last, hit, fresh, place }: RowProps) {
           {last && mine && <Reach m={m} />}</div>
       </>}
     </div>
-    {!m.deleted && !edit && <div className="bar" role="toolbar" aria-label="Message actions">{often(t.s, 3).map(e => <button key={e} {...tip('React with ' + emojiName(e))} onClick={() => react(t, m.id, e, m.reactions)}><Emoji e={e} /></button>)}<i /><button {...tip('React', 'R')} onClick={e => { setUi({ held: m.id }); pickEmoji({ el: e.currentTarget, end: true }, x => react(t, m.id, x, m.reactions)) }}><Icon n="react" /></button>{!inThread && <button {...tip('Reply in a thread', 'T')} onClick={() => reply(m)}><Icon n="reply" /></button>}<button {...tip('Forward', 'F')} onClick={() => forward(m)}><Icon n="forward" /></button><button {...tip(m.saved || m.remind ? 'Remove from Later' : 'Save for later', 'S')} onClick={() => keep(m)}><Icon n="bookmark" /></button><button {...tip('More')} onClick={hold}><Icon n="more" /></button></div>}
+    {!m.deleted && !edit && <div className="bar" role="toolbar" aria-label="Message actions">{often(t.s, 3).map(e => <button key={e} {...tip('React with ' + emojiName(e))} onClick={() => react(t, m.id, e, m.reactions)}><Emoji e={e} /></button>)}<i /><button {...tip('React', 'R')} onClick={e => { setUi({ held: m.id }); pickEmoji({ el: e.currentTarget, end: true }, x => react(t, m.id, x, m.reactions)) }}><Icon n="react" /></button>{!inThread && <button {...tip('Reply in a thread', 'T')} onClick={() => reply(m)}><Icon n="reply" /></button>}<button {...tip(m.saved || m.remind ? 'Remove from Later' : 'Save for later', 'S')} onClick={() => keep(m)}><Icon n={m.saved || m.remind ? 'bookmark-fill' : 'bookmark'} /></button><button {...tip('Details and proof', 'W')} onClick={() => show({ k: 'who', id: m.id })}><Icon n="seal" /></button><button {...tip('More')} onClick={hold}><Icon n="more" /></button></div>}
   </div>
 }
 function Sys({ m, t }: { m: Message; t: Team }) {

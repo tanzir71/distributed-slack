@@ -64,7 +64,7 @@ await step('a link opened from outside lands in the running app', async () => {
   const second = spawn(exe, [...args, link], { env: env('Sam'), stdio: 'ignore' })
   await new Promise(ok => second.once('exit', ok))
   await sam.page.getByText('Maya invited you').waitFor()
-  await sam.page.locator('.form button.gold').click()
+  await sam.page.locator('.form button.go').click()
   await sam.page.getByLabel('Your name').fill('Sam'); await sam.page.getByRole('button', { name: 'Start reading' }).click({ timeout: 40_000 })
   await sam.page.locator('.side .nav', { hasText: 'general' }).waitFor()
 })

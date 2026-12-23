@@ -35,14 +35,6 @@ const at = (w: When) => {
   return d.getTime()
 }
 
-const pdf = (title: string, lines: string[]) => {
-  const text = `BT /F1 20 Tf 60 770 Td (${title}) Tj /F1 11 Tf 0 -34 Td ${lines.map(l => `(${l.replace(/[()\\]/g, '\\$&')}) Tj 0 -18 Td`).join(' ')} ET`
-  const objs = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 4 0 R>>>>/Contents 5 0 R>>', '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>', `<</Length ${text.length}>>stream\n${text}\nendstream`]
-  let out = '%PDF-1.4\n'
-  const pos = objs.map((o, i) => { const p = out.length; out += `${i + 1} 0 obj${o}endobj\n`; return p })
-  const x = out.length
-  return Buffer.from(out + `xref\n0 6\n0000000000 65535 f \n${pos.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`, 'latin1')
-}
 /** A hummed tune, so the voice message has something to play. */
 function hum(secs: number) {
   const rate = 8000, n = rate * secs, b = Buffer.alloc(44 + n * 2), wave: number[] = []
@@ -90,7 +82,7 @@ export async function team(dir: string, opts: { live?: boolean; log?: (...a: unk
   const link = maya.createInvite({ role: 'member', uses: 10, days: 60, history: true }).link
   const guest = maya.createInvite({ role: 'guest', uses: 1, days: 60, history: true, channels: [conv['site-visits']] }).link
   await Promise.all(['priya', 'sam', 'wen', 'tomas', 'ines', 'jonas'].map(k => join1(k, k === 'jonas' ? guest : link)))
-  for (const k in names) { const [, title, tone, zone] = names[k]; spaceApi.profile(P[k], { title, tone, zone }) }
+  for (const k in names) { const [, title, tone, zone] = names[k]; spaceApi.profile(P[k], { title, tone, zone, photo: 'data:image/webp;base64,' + readFileSync(join(content, 'faces', k + '.webp')).toString('base64') }) }
   const who = (k: string) => P[k].myPerson
   await until('everyone knows everyone', () => Object.values(P).every(w => w.state.people.size === 7 && [...w.state.people.values()].every(p => p.title)))
   maya.setRole(who('priya'), 'admin')
@@ -111,38 +103,41 @@ export async function team(dir: string, opts: { live?: boolean; log?: (...a: unk
     if (root) await until('the thread is there', () => has(P[k], ids[root]))
     const m = P[k].send(conv[c], { text, to: mentions(text), ...rest, ...(root ? { thread: ids[root] } : {}) })
     if (key) ids[key] = m
+    await until('it reaches Maya', () => has(maya, m)) // before the clock moves on, or it would count as late
     return m
   }
   const each = async (key: string, f: (w: Workspace, id: string) => void, ks: string[]) => { for (const k of ks) { await until('the message arrives', () => has(P[k], ids[key])); f(P[k], ids[key]) } }
   const react = (key: string, emoji: string, ...ks: string[]) => each(key, (w, m) => w.react(m, emoji, true), ks)
-  const thumb = (n: string) => 'data:image/webp;base64,' + readFileSync(join(content, n + '.thumb.webp')).toString('base64')
   const file = (k: string, name: string, mime: string, data: Buffer, more: object = {}): Promise<FileRef> => P[k].files.add({ name, mime, ...more }, (async function* () { yield data })())
-  const pic = (k: string, n: string, w: number, h: number) => file(k, n + '.png', 'image/png', readFileSync(join(content, n + '.png')), { thumb: thumb(n), w, h })
+  const thumb = (n: string) => 'data:image/webp;base64,' + readFileSync(join(content, n + '.thumb.webp')).toString('base64')
+  /** One of the photos, or one of the papers that papers.mjs makes. */
+  const pic = (k: string, n: string, h: number) => file(k, n + '.jpg', 'image/jpeg', readFileSync(join(content, 'photos', n + '.jpg')), { thumb: thumb('photos/' + n), w: 1600, h })
+  const paper = (k: string, n: string, as = n) => file(k, as + '.pdf', 'application/pdf', readFileSync(join(content, 'papers', n + '.pdf')), { thumb: thumb('papers/' + n) })
   const poll = async (key: string, votes: Record<string, number>) => { for (const k in votes) await each(key, (w, m) => w.vote(m, [votes[k]]), [k]) }
 
   // --- two weeks of work ----------------------------------------------------------------------------
   await say([15, '09:04'], 'maya', 'general', 'Morning all. This is our new place to talk. Everything we write here stays on our own laptops and the Mac mini in the studio.', { id: 'hello' })
   await react('hello', '👋', 'priya', 'sam', 'wen', 'tomas', 'ines')
   await say([15, '09:12'], 'tomas', 'general', 'Works on the train, too. I wrote this in a tunnel.')
-  await say([15, '09:40'], 'priya', 'general', 'Pinning the survey benchmark so nobody has to ask again: **BM 4.212 m** on the north quay bollard.', { id: 'bm' })
+  await say([15, '09:40'], 'priya', 'general', 'Pinning the survey benchmark so nobody has to ask again: **BM 4.212 m**, on top of this bollard on the north quay.', { id: 'bm', files: [await pic('priya', 'north-quay-bollard', 1210)] })
   await each('bm', (w, m) => w.pin(m, true), ['maya'])
   await say([14, '10:15'], 'wen', 'permits', 'The harbour office wants three things for the crane licence:\n\n1. Method statement\n2. Lift plan with the crane radius\n3. Proof of insurance from Berg Lift', { id: 'three' })
   await say([14, '10:31'], 'sam', 'permits', 'I have the first two half done. @Jonas Berg is sending the third.', { in: 'three' })
-  await say([13, '11:02'], 'ines', 'drawings', 'Issued today: **A-101** site plan, **A-102** deck plan, **S-201** pile schedule. PDF only until the levels are agreed.', { files: [await file('ines', 'A-101 Site plan.pdf', 'application/pdf', pdf('A-101 Site plan', ['Pier 7, Tidewater Studio', 'Scale 1:200 at A1', 'Levels in metres above chart datum'])), await file('ines', 'A-102 Deck plan.pdf', 'application/pdf', pdf('A-102 Deck plan', ['Rev B', 'Bays 1 to 8', 'Crane shown in bay 5']))] })
+  await say([13, '11:02'], 'ines', 'drawings', 'Issued today: **A-101** site plan and **S-201** pile schedule. The deck plan follows once the levels are agreed.', { files: [await paper('ines', 'A-101 Site plan')] })
   await say([13, '11:20'], 'priya', 'drawings', 'S-201 has pile C5 at 11.8 m. The borehole says rock at 12.6 m, so it needs another metre.')
   await say([13, '11:24'], 'ines', 'drawings', 'Good catch. Rev B in an hour.')
   await say([12, '09:15'], 'sam', 'site-visits', 'First visit done. Access is through the fish market gate, before 07:00 or after 11:00.\n\n- Hard hats and life jackets are in the blue box\n- Tell the gate office your number plate\n- **No parking** on the slipway', { id: 'access' })
   await each('access', (w, m) => w.pin(m, true), ['sam'])
   await react('access', '🙏', 'maya', 'wen', 'ines')
-  await say([12, '16:40'], 'jonas', 'site-visits', 'Our 35 tonne crane fits through the gate with 20 cm to spare. We measured twice.')
+  await say([12, '16:40'], 'jonas', 'site-visits', 'The barge is here. Our crane went through the lock with 20 cm to spare. We measured twice.', { files: [await pic('jonas', 'crane-barge', 1067)] })
   await say([11, '12:02'], 'tomas', 'lunch', 'Dumplings?')
   await say([11, '12:03'], 'ines', 'lunch', 'Always.')
-  await say([9, '14:10'], 'priya', 'site-visits', 'Pile C5 has a hairline crack, 0.3 mm, on the seaward face. Not urgent, but I want to look at it again at low water.', { id: 'crack' })
+  await say([9, '14:10'], 'priya', 'site-visits', 'Pile C5 has a hairline crack, 0.3 mm, on the seaward face. Not urgent, but I want to look at it again at low water. The old steel post beside it is worse.', { id: 'crack', files: [await pic('priya', 'rusted-post', 1068)] })
   await say([9, '14:22'], 'maya', 'site-visits', 'Thanks for finding it. Can we put the next visit on a spring tide?', { in: 'crack' })
   await say([9, '14:30'], 'sam', 'site-visits', 'Thursday week is 0.4 m. That is as low as it gets this month.', { in: 'crack' })
   await say([8, '10:00'], 'maya', 'hiring', 'Two applications look strong. Notes are in the tab above, please add yours by Friday.')
   await say([8, '10:44'], 'priya', 'hiring', 'Read both. I would meet the second one first.')
-  await say([7, '09:30'], 'wen', 'invoices', 'November is out: 41 hours on Pier 7, 12 on the boathouse.', { files: [await file('wen', 'Hours November.csv', 'text/csv', Buffer.from('Project,Person,Hours\nPier 7,Priya,17\nPier 7,Sam,14\nPier 7,Inès,10\nBoathouse,Tomás,12\n'))] })
+  await say([7, '09:30'], 'wen', 'invoices', 'November is out: 41 hours on Pier 7, 12 on the boathouse.', { files: [await file('wen', 'Hours November.csv', 'text/csv', readFileSync(join(content, 'papers', 'Hours November.csv')), { thumb: thumb('papers/Hours November') })] })
   await say([6, '15:12'], 'tomas', 'drawings', 'Handrail brackets, checked against the last batch. The spacing rule is just this:\n\n```js\nconst posts = Math.ceil(length / 1.2) + 1\nconst gap = length / (posts - 1)\n```', { id: 'rail' })
   await react('rail', '👍', 'ines', 'priya')
   await say([5, '11:30'], 'wen', 'general', 'I am in Singapore until the 14th, so mornings here are your nights. The Mac mini will hold things for me.')
@@ -152,9 +147,9 @@ export async function team(dir: string, opts: { live?: boolean; log?: (...a: unk
   await say([2, '10:20'], 'sam', 'sam', 'The gate office moved. It is the green door now.')
   await say([2, '10:26'], 'maya', 'sam', 'Good to know, thank you.')
   await say([2, '11:00'], 'ines', 'wen', 'Both of you: the model is slow because of the crane. I will split it out tonight.')
-  await say([1, '09:10'], 'jonas', 'jonas', 'Insurance papers attached. Valid until June.', { files: [await file('jonas', 'Berg Lift insurance.pdf', 'application/pdf', pdf('Certificate of insurance', ['Berg Lift', 'Mobile cranes up to 60 tonnes', 'Valid until 30 June']))] })
+  await say([1, '09:10'], 'jonas', 'jonas', 'Insurance papers attached. Valid until June.', { files: [await paper('jonas', 'Berg Lift insurance')] })
   await say([1, '09:32'], 'maya', 'jonas', 'Thank you, passed on to the harbour office.')
-  await say([1, '14:20'], 'sam', 'permits', 'Method statement v3 is ready for a last read.', { files: [await file('sam', 'Method statement v3.pdf', 'application/pdf', pdf('Method statement', ['Lifting the deck panels at Pier 7', '1. Crane set up in bay 6 at low water', '2. Banksman on the quay at all times', '3. Stop work above 9 m/s wind']))] })
+  await say([1, '14:20'], 'sam', 'permits', 'Method statement v3 is ready for a last read.', { files: [await paper('sam', 'Method statement v3')] })
   await say([1, '16:05'], 'maya', 'site-visits', 'Who is coming on Thursday? Jonas needs numbers for the boat.')
   await say([1, '16:11'], 'ines', 'site-visits', 'Me, if there is a lift.')
 
@@ -182,10 +177,10 @@ export async function team(dir: string, opts: { live?: boolean; log?: (...a: unk
   goto(190)
   await until('Maya has it all', () => Object.values(P).filter(w => w !== P.jonas).every(w => w.db.get('SELECT count(*) n FROM messages WHERE conv=?', conv.general)!.n === maya.db.get('SELECT count(*) n FROM messages WHERE conv=?', conv.general)!.n))
   const today = [160, 139, 108, 84]
-  await say(150, 'priya', 'site-visits', 'Rev C of the deck plan is up, with the crane moved to bay 6. @Sam Whitlock, can you confirm the tide window for Thursday?', { id: 'rev', files: [await pic('priya', 'pier-7-plan', 1200, 800), await pic('priya', 'pier-7-section', 1200, 800)] })
+  await say(150, 'priya', 'site-visits', 'Rev C of the deck plan is up, with the crane moved to bay 6. @Sam Whitlock, can you confirm the tide window for Thursday?', { id: 'rev', files: [await paper('priya', 'A-102 Deck plan', 'A-102 Deck plan rev C')] })
   await react('rev', '👍', 'sam', 'wen', 'tomas', 'maya')
   await react('rev', '👀', 'ines', 'wen')
-  await say(today[1], 'sam', 'site-visits', 'Low water is 07:55, so yes. The chart is from this morning.', { in: 'rev', id: 'tide', files: [await pic('sam', 'tide-thursday', 1200, 740)] })
+  await say(today[1], 'sam', 'site-visits', 'Low water is 07:55, so yes. This is how much of it stands dry at 0.4 m.', { in: 'rev', id: 'tide', files: [await pic('sam', 'low-water', 998)] })
   await react('tide', '🌊', 'priya', 'maya', 'tomas')
   await say(today[2], 'wen', 'site-visits', '@Maya Okafor, is the crane on the permit for bay 6? The harbour office asks before they start the clock.', { in: 'rev', id: 'ask' })
   await say(46, 'sam', 'site-visits', 'Crane slot is 06:40 to 09:10, so the gate opens at 06:15.', { id: 'gate', poll: { q: 'Can you be at the gate for 06:15?', options: ['Yes', 'I need a lift', 'Not this time'] } })
@@ -204,9 +199,10 @@ export async function team(dir: string, opts: { live?: boolean; log?: (...a: unk
   for (const k of ['ines', 'jonas']) await P[k].stop()
 
   await say(34, 'tomas', 'tomas', 'I marked up the handrail detail. Can you look before I send it to the fabricator?')
-  await say(30, 'priya', 'drawings', '@Maya Okafor, A-104 has the new stair. It needs your name on it.', { files: [await file('priya', 'A-104 Stair.pdf', 'application/pdf', pdf('A-104 Stair', ['Rev A', '14 risers at 171 mm']))] })
+  await say(30, 'priya', 'drawings', '@Maya Okafor, A-104 has the new stair. It needs your name on it.', { files: [await paper('priya', 'A-104 Stair')] })
   await say(28, 'priya', 'drawings', '@Maya Okafor, A-112 is the same but for the ramp.')
-  await say(27, 'tomas', 'drawings', 'And A-118 is the bracket, @Maya Okafor. No rush on that one.', { files: [await file('tomas', 'A-118 Bracket.dxf', 'image/vnd.dxf', Buffer.from('0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n120\n21\n0\n0\nENDSEC\n0\nEOF\n'))] })
+  await say(27, 'tomas', 'drawings', 'And A-118 is the bracket, @Maya Okafor. No rush on that one.', { files: [await paper('tomas', 'A-118 Bracket')] })
+  await say(26, 'priya', 'site-visits', 'Flew the drone before the wind came up. The pier head is clear, so the work boat can tie up on either side.', { files: [await pic('priya', 'pier-head', 900)] })
   await say(22, 'wen', 'site-visits', 'The harbour office says ten working days, not five.', { links: [{ url: 'https://harbour-office.example/temporary-works', site: 'harbour-office.example', title: 'Temporary works in tidal areas', text: 'What to send, who signs it, and how long each step takes.' }] })
   const v = hum(24)
   await say(17, 'tomas', 'site-visits', '', { files: [await file('tomas', 'Voice message.wav', 'audio/wav', v.b, { secs: 24, wave: v.wave })] })
