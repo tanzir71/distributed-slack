@@ -38,9 +38,11 @@ test('later, reminders and scheduled messages', async () => {
   a.later({ msg: id, done: true })
   assert.equal(views.later(a).find(x => x.id === id)!.done, true)
   assert.throws(() => a.schedule(conv, { text: 'Too late' }, Date.now() - 120_000), /not passed/)
-  a.schedule(conv, { text: 'Good morning' }, Date.now() + 40)
+  // An hour ahead, then moved to now: a few milliseconds ahead would already be due on a slow computer.
+  const due = a.schedule(conv, { text: 'Good morning' }, Date.now() + 3_600_000)
   a.tick()
   assert.equal(views.drafts(a).scheduled.length, 1, 'not sent early')
+  a.schedule(conv, { text: 'Good morning' }, Date.now(), due)
   await until('sent on time', () => { a.tick(); return has(b, 'Good morning') })
   assert.equal(views.drafts(a).scheduled.length, 0)
   a.setDraft(conv, '', { text: 'Half a thou' })
@@ -67,7 +69,7 @@ test('profiles, statuses that end, team emoji, and catch up order', async () => 
   const t = new Team()
   const [a, b] = await pair(t)
   const me = a.person()!
-  a.postControl({ t: 'profile', name: me.name, title: 'Architect', status: 'On site', emoji: '🚧', until: Date.now() + 300, tone: 3, photo: 'data:image/svg+xml;base64,AAAA', zone: 'Europe/Lisbon' })
+  a.postControl({ t: 'profile', name: me.name, title: 'Architect', status: 'On site', emoji: '🚧', until: Date.now() + 2000, tone: 3, photo: 'data:image/svg+xml;base64,AAAA', zone: 'Europe/Lisbon' })
   await until('b sees the status', () => views.summary(b).people.find(p => p.id === a.myPerson)!.status === 'On site')
   assert.equal(b.state.people.get(a.myPerson)!.photo, '', 'an SVG is not accepted as a photo')
   await until('the status ends by itself', () => views.summary(b).people.find(p => p.id === a.myPerson)!.status === '')
