@@ -74,16 +74,17 @@ test('notes edited by two people at once keep both edits', async () => {
 
 test('an always-on device carries messages and files between people who never meet, and reads nothing', async () => {
   const t = new Team()
-  const a = await t.create('Ada')
+  // Long names: a short one like Ada turns up by chance in about 1 of 20 stretches of random key text this long.
+  const a = await t.create('Adaline Marchetti')
   const k = await t.keeper(a)
   const link = a.createInvite({ uses: 3 }).link
   const b = await t.begin(link)
   t.split([a], [b])
   await until('b hears from the always-on device', () => b.canFinish(), 9000)
-  b.finish({ person: 'Ben', device: 'x' })
+  b.finish({ person: 'Benedikt Osterhagen', device: 'x' })
   await until('let in', () => b.convs.size > 0, 9000)
   b.send(chan(b), { text: 'Left for Ada' })
-  const f = await b.files.add({ name: 'a.bin', mime: 'application/octet-stream' }, pieces(randomBytes(900_000)))
+  const f = await b.files.add({ name: 'harbour-survey.bin', mime: 'application/octet-stream' }, pieces(randomBytes(900_000)))
   b.send(chan(b), { text: 'With a file', files: [f] })
   await until('b sees that the always-on device keeps it', () => views.whoHas(b, find(b, 'Left for Ada')).reach.kept)
   await until('and the file', () => b.files.keeperHas(chan(b), f.id), 9000)
@@ -93,7 +94,7 @@ test('an always-on device carries messages and files between people who never me
   // Search everything the always-on device stored for readable text.
   const rows = k.db.all('SELECT head,body FROM events')
   const all = Buffer.concat(rows.flatMap(r => [r.head, r.body ?? Buffer.alloc(0)])).toString('latin1') + JSON.stringify(k.db.all('SELECT * FROM kv'))
-  for (const word of ['Left for Ada', 'general', 'Ada', 'Ben', 'Tidewater', 'a.bin']) assert.equal(all.includes(word), false, word + ' is visible to the always-on device')
+  for (const word of ['Left for Ada', 'general', 'Adaline', 'Marchetti', 'Benedikt', 'Osterhagen', 'Tidewater', 'harbour-survey']) assert.equal(all.includes(word), false, word + ' is visible to the always-on device')
   const id = find(a, 'With a file')
   a.setRole(a.state.people.values().next().value!.id, 'owner')
   a.remove(id)
