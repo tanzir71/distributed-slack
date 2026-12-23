@@ -21,6 +21,8 @@ Open the address it prints. You are Maya, an architect with six colleagues. The 
 
 ## Use it with your team
 
+**On Windows,** download the installer from the [latest release](https://github.com/tanzir71/distributed-slack/releases/latest). Or run it from source, after the `npm install` above:
+
 | | |
 |---|---|
 | `npm start` | Opens the desktop app. |
@@ -31,7 +33,7 @@ Open the address it prints. You are Maya, an architect with six colleagues. The 
 2. Your teammate opens the app and pastes the link. Someone who is already in, or an always-on device, has to be online at that moment.
 3. Compare the six safety words on each other's profile if you want to be sure the link was not swapped on the way.
 
-The installer is not signed, so Windows warns that it does not know the publisher. It has been built and tested on Windows 11. The macOS and Linux builds have never been opened by anyone.
+The installer is not signed, so Windows warns that it does not know the publisher. The packaged app was tested on Windows 11, but the setup program that installs it has not been run yet. The macOS and Linux builds have never been opened by anyone.
 
 ### Add an always-on device
 
