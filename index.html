@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Muster: team chat with no server</title>
+<meta name="description" content="Channels, threads, calls, files and notes, stored on your teammates' computers and synced between them. Free and open source.">
+<link rel="canonical" href="https://tanzir71.github.io/distributed-slack/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://tanzir71.github.io/distributed-slack/">
+<meta property="og:title" content="Muster: your team is the server">
+<meta property="og:description" content="Team chat stored on your teammates' computers and synced between them. Free and open source.">
+<meta property="og:image" content="https://tanzir71.github.io/distributed-slack/site/card.png">
+<meta property="og:image:alt" content="Your team is the server. The Muster app in dark mode.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/logo.svg" type="image/svg+xml">
+<link rel="preload" href="site/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+<script src="site/main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="wrap topbar">
+  <a class="brand" href="#top"><img src="site/logo.svg" width="28" height="28" alt=""><span>Muster</span></a>
+  <nav aria-label="Page">
+    <a href="#network">How it works</a>
+    <a href="#inside">Inside</a>
+    <a href="#limits">Limits</a>
+    <a class="keep" href="https://github.com/tanzir71/distributed-slack">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <div class="tz-field" aria-hidden="true"><div class="tz-field__clear"><div class="tz-field__ink"></div></div></div>
+  <div class="wrap">
+    <h1 class="h1">Your team is <span class="mark">the server</span><span class="signal">.</span></h1>
+    <div class="hero-row">
+      <p class="lede">Muster is team chat with channels, threads, calls, files and notes. It all lives on your teammates’ computers, which keep each other up to date. No account to sign up for, and no company keeping your messages.</p>
+      <div class="actions">
+        <a class="btn" id="get-button" href="https://github.com/tanzir71/distributed-slack/releases/latest"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3h3v7.5H18l-6 6-6-6h4.5zM3 15h3v3h12v-3h3v6H3z"/></svg><span>Download for Windows</span><span class="hint">118 MB</span></a>
+        <a class="btn ghost" href="https://github.com/tanzir71/distributed-slack">See the code</a>
+        <p class="meta">Free, MIT licence. <a href="#limits">Early release: read this first</a></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div class="stage">
+      <figure class="island window">
+        <div class="bar" aria-hidden="true"><i></i><i></i><i></i><span>Muster</span></div>
+        <video id="film" width="1920" height="1200" poster="site/app.webp" muted loop playsinline preload="metadata" aria-label="A recording of Muster. Maya sends a message, gets an answer from a colleague, works through Catch up and searches.">
+          <source src="site/app.mp4" type="video/mp4">
+        </video>
+      </figure>
+    </div>
+    <div class="chapters">
+      <button class="play" id="film-play" type="button" aria-label="Play the recording"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path class="i-play" d="M6 3.5 20 12 6 20.5z"/><path class="i-pause" d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button>
+      <button type="button" data-at="0.5"><b>Send</b><span>See whose devices have it</span></button>
+      <button type="button" data-at="5.9"><b>Talk</b><span>Straight to one person</span></button>
+      <button type="button" data-at="13.4"><b>Catch up</b><span>What needs you, in one queue</span></button>
+      <button type="button" data-at="17.1"><b>Search</b><span>Instant, on your own device</span></button>
+    </div>
+  </div>
+</section>
+
+<section class="ink" id="network">
+  <div class="tz-field low" aria-hidden="true"><div class="tz-field__clear"><div class="tz-field__ink"></div></div></div>
+  <div class="wrap">
+  <div class="intro">
+    <h2 class="h2">Switch people off. The chat stays up.</h2>
+    <p class="body">Every computer below holds its own copy of the conversation. Press one to close it, send a message, then open it again and watch it catch up.</p>
+  </div>
+
+  <div class="sim">
+    <div class="sim-top">
+      <div class="seg" role="group" aria-label="Compare">
+        <button type="button" data-mode="peer" aria-pressed="true">Muster</button>
+        <button type="button" data-mode="server" aria-pressed="false">Chat with a server</button>
+      </div>
+      <div class="sim-acts">
+        <button type="button" class="btn small" id="sim-send">Send a message</button>
+        <button type="button" class="btn ghost small" id="sim-cut">Close the others</button>
+      </div>
+    </div>
+    <div class="net" id="net"></div>
+    <p class="say" id="sim-say" role="status">Everyone has all the messages.</p>
+  </div>
+  </div>
+</section>
+
+<section class="wrap block" id="inside">
+  <div class="intro">
+    <h2 class="h2">The parts of Slack you use all day.</h2>
+    <p class="body">These are pictures of the real app, with an invented team in it.</p>
+  </div>
+  <div class="tour">
+    <div class="tabs" role="tablist" aria-label="Parts of the app" aria-orientation="vertical">
+      <button role="tab" type="button" id="t-catchup" aria-controls="shot" aria-selected="true"><b>Catch up</b><span>Mentions, replies and new messages in one queue, most pressing first. Clear it with single keys.</span></button>
+      <button role="tab" type="button" id="t-threads" aria-controls="shot" aria-selected="false" tabindex="-1"><b>Channels and threads</b><span>Polls, voice messages, reactions, pins and link previews. Every message shows how many devices hold it.</span></button>
+      <button role="tab" type="button" id="t-notes" aria-controls="shot" aria-selected="false" tabindex="-1"><b>Notes</b><span>Documents with checklists and tables. Several people can edit at once, also while offline.</span></button>
+      <button role="tab" type="button" id="t-search" aria-controls="shot" aria-selected="false" tabindex="-1"><b>Search</b><span>Results as you type, with the conversation around each one. Nothing you search for leaves your device.</span></button>
+      <button role="tab" type="button" id="t-files" aria-controls="shot" aria-selected="false" tabindex="-1"><b>Files</b><span>Encrypted, then copied to the teammates who need them. You can see how many people have each file.</span></button>
+    </div>
+    <div class="shot" id="shot" role="tabpanel" aria-labelledby="t-catchup">
+      <picture><source media="(prefers-color-scheme: dark)" srcset="site/catchup-dark.webp"><img src="site/catchup-light.webp" width="1920" height="1200" loading="lazy" decoding="async" alt="Catch up in Muster: a queue of five conversations, with the thread that asks Maya a question open beside it."></picture>
+    </div>
+  </div>
+  <dl class="more">
+    <div><dt>Huddles</dt><dd>Voice, video and screen sharing, straight between computers.</dd></div>
+    <div><dt>Guests</dt><dd>People from outside see only the channels you choose.</dd></div>
+    <div><dt>Moving in</dt><dd>Import a Slack export, and take everything out again at any time.</dd></div>
+    <div><dt>Bots</dt><dd>One command lets your builds and scripts post to a channel.</dd></div>
+  </dl>
+</section>
+
+<section class="keeper" id="keeper">
+  <div class="wrap block">
+    <div class="intro">
+      <h2 class="h2">A spare computer can hold your messages. It cannot read them.</h2>
+      <p class="body">Two people who are never online together need something in between. Leave any old computer on, and it passes messages along. Type here to see what it gets.</p>
+    </div>
+    <div class="stage two">
+      <div class="island">
+        <div class="bar"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span>What you write</span></div>
+        <div class="pad">
+          <div class="msg"><span class="face" aria-hidden="true">MO</span><div><b>Maya Okafor</b> <time>17:04</time><label class="vh" for="plain">Your message</label><textarea id="plain" rows="3" maxlength="160" spellcheck="false">The harbour office said yes. We lift on Thursday.</textarea></div></div>
+        </div>
+      </div>
+      <div class="island">
+        <div class="bar"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span>What the spare computer holds</span></div>
+        <div class="pad">
+          <dl class="env"><div><dt>From</dt><dd>device 91c0 4e7a</dd></div><div><dt>In</dt><dd>stream 7f3a d215</dd></div><div><dt>Size</dt><dd id="size">65 bytes</dd></div></dl>
+          <p class="hex" id="hex" aria-label="The encrypted message">Your browser cannot encrypt here, so there is nothing to show.</p>
+        </div>
+      </div>
+    </div>
+    <p class="meta">Your text never leaves this page. Your browser encrypts it with AES-256-GCM, as Muster does, and a key it then forgets.</p>
+  </div>
+</section>
+
+<section class="wrap block" id="compare">
+  <div class="intro">
+    <h2 class="h2">Where it differs from Slack.</h2>
+    <p class="body">Some of it is better. Some of it is missing.</p>
+  </div>
+  <table>
+    <thead><tr><td></td><th scope="col">Slack</th><th scope="col">Muster</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Where messages live</th><td>Slack’s cloud</td><td>Your team’s computers</td></tr>
+      <tr><th scope="row">End-to-end encrypted</th><td>No</td><td>Yes, not yet reviewed by an expert</td></tr>
+      <tr><th scope="row">History on the free plan</th><td>90 days</td><td>All of it</td></tr>
+      <tr><th scope="row">If the maker shuts down</th><td>The service stops</td><td>Every copy is still on your computers</td></tr>
+      <tr><th scope="row">Someone is offline</th><td>The cloud holds their messages</td><td>A teammate or a spare computer must be on</td></tr>
+      <tr><th scope="row">Phone app</th><td>Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">Workflows, app directory, single sign-on</th><td>Yes</td><td class="no">No</td></tr>
+      <tr><th scope="row">Team size</th><td>Used by large companies</td><td class="no">Tried with seven people</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="wrap block limits" id="limits">
+  <h2 class="h2">Read this before you rely on it.</h2>
+  <ol>
+    <li><b>Nobody outside the project has checked the encryption.</b> Keep secrets out of it for now. <a href="https://github.com/tanzir71/distributed-slack/blob/main/docs/security.md">What is and is not protected</a></li>
+    <li><b>It has not been tried between two different networks.</b> All testing so far had the whole team on one computer. When two computers cannot connect directly, an outside relay passes the encrypted data on. It sees internet addresses, not messages.</li>
+    <li><b>The Windows installer is unsigned and new.</b> Windows will warn you about it. The app inside has been tested, the setup program has not.</li>
+  </ol>
+</section>
+
+<section class="get" id="get">
+  <div class="wrap block">
+    <div class="get-grid">
+      <div class="intro">
+        <h2 class="h2">Try it with an invented team.</h2>
+        <p class="body">The demo gives you six colleagues who answer. Each one is a real peer with its own keys, running on your computer. You need Node.js 24.12 or newer.</p>
+        <div class="actions">
+          <a class="btn ghost" href="https://github.com/tanzir71/distributed-slack/releases/latest">Download for Windows</a>
+          <a class="btn ghost" href="https://github.com/tanzir71/distributed-slack/blob/main/docs/how-it-works.md">Read how it works</a>
+        </div>
+      </div>
+      <div class="stage tight"><div class="island term">
+        <div class="bar"><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i><span>Terminal</span><button type="button" id="copy">Copy</button></div>
+        <pre id="cmd" tabindex="0">git clone https://github.com/tanzir71/distributed-slack
+cd distributed-slack
+npm install
+npm run demo</pre>
+      </div></div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap foot">
+  <div class="foot-row">
+    <a class="author" href="https://tanziro.com"><img src="site/avatar.png" width="48" height="48" alt="" loading="lazy"><span><b>Tanziro</b><span class="meta">tanziro.com</span></span></a>
+    <nav aria-label="More">
+      <a href="https://github.com/tanzir71/distributed-slack">Code</a>
+      <a href="https://github.com/tanzir71/distributed-slack/tree/main/reports">Research</a>
+      <a href="https://github.com/tanzir71/distributed-slack/blob/main/docs/security.md">Security</a>
+      <a href="https://github.com/tanzir71/distributed-slack/blob/main/LICENSE">Licence</a>
+    </nav>
+  </div>
+  <p class="fine">Muster is independent and has no connection to Slack. This page has no trackers and loads nothing from other companies.</p>
+</footer>
+</body>
+</html>
