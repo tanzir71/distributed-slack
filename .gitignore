@@ -1,0 +1,9 @@
+node_modules/
+dist/
+release/
+*.log
+.muster/
+.env*
+.claude/
+test/ui/out/
+src/ui/emoji.json

@@ -1,0 +1,51 @@
+# npm run package makes an installer for the system you run it on, in release/.
+# Nothing here is signed. Windows and macOS will say the maker is unknown until you add your own certificate.
+appId: app.muster.desktop
+productName: Muster
+copyright: MIT licence
+directories:
+  output: release
+  buildResources: src/electron/icons
+# Everything except the native network library is already bundled into dist/.
+files:
+  - package.json
+  - dist/main.mjs
+  - dist/preload.cjs
+  - dist/ui/**
+  - dist/icons/**
+  - '!node_modules/**'
+  - node_modules/@number0/**
+asarUnpack:
+  - '**/*.node'
+npmRebuild: false
+protocols:
+  - name: Muster invitation
+    schemes: [muster]
+electronLanguages: [en-US]
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableCookieEncryption: true
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+win:
+  target: nsis
+  icon: src/electron/icons/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  artifactName: Muster-Setup-${version}.${ext}
+mac:
+  target: dmg
+  category: public.app-category.business
+  icon: src/electron/icons/icon.png
+  extendInfo:
+    NSMicrophoneUsageDescription: Muster uses the microphone in huddles and voice messages.
+    NSCameraUsageDescription: Muster uses the camera in huddles when you turn it on.
+    NSLocalNetworkUsageDescription: Muster finds teammates on the same network and talks to them directly.
+linux:
+  target: AppImage
+  category: Network
+  icon: src/electron/icons/icon.png

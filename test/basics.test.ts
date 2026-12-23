@@ -1,0 +1,137 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { chan, find, has, Team, texts, until, views, wait } from './sim.ts'
+
+test('people join by link, talk, and see who holds each message', async () => {
+  const t = new Team()
+  const maya = await t.create('Maya')
+  maya.send(chan(maya), { text: 'Before anyone joined' })
+  const { link } = maya.createInvite({ uses: 5 })
+  const tomas = await t.join(link, 'Tomás')
+  await until('history arrived', () => has(tomas, 'Before anyone joined'))
+  tomas.send(chan(tomas), { text: 'Hello from Tomás' })
+  await until('Maya has it', () => has(maya, 'Hello from Tomás'))
+  const priya = await t.join(link, 'Priya')
+  await until('Priya caught up', () => has(priya, 'Hello from Tomás'))
+  priya.send(chan(priya), { text: 'Morning' })
+  await until('all have it', () => [maya, tomas, priya].every(w => has(w, 'Morning')))
+  assert.deepEqual(texts(maya), texts(tomas))
+  assert.deepEqual(texts(maya), texts(priya))
+  assert.equal(maya.state.people.size, 3)
+  await until('reach is 3 of 3 everywhere', () => [maya, tomas, priya].every(w => { const r = views.whoHas(w, find(w, 'Morning')).reach; return r.n === 3 && r.of === 3 }))
+  assert.equal(views.search(tomas, { q: 'before' }).messages.length, 1)
+})
+
+test('edits, deletes, reactions, threads and pins agree everywhere', async () => {
+  const t = new Team()
+  const a = await t.create('Ada')
+  const b = await t.join(a.createInvite({}).link, 'Ben')
+  const c = chan(a)
+  const id = a.send(c, { text: 'Frist' })
+  await until('b has it', () => has(b, 'Frist'))
+  a.edit(id, 'First')
+  await until('edited', () => has(b, 'First'))
+  assert.throws(() => b.edit(id, 'Mine now'), /only edit your own/)
+  b.react(id, '👍', true)
+  b.send(chan(b), { text: 'A reply', thread: id })
+  a.pin(id, true)
+  await until('reaction and reply', () => { const m = views.messages(a, { conv: c }).list.find(m => m.id === id)!; return m.reactions['👍']?.length === 1 && m.replies === 1 })
+  await until('pinned', () => views.pinned(b, chan(b)).length === 1)
+  assert.equal(views.inbox(a)[0].why, 'reply')
+  b.react(id, '👍', false)
+  await until('reaction gone', () => !views.messages(a, { conv: c }).list.find(m => m.id === id)!.reactions['👍'])
+  const secret = a.send(c, { text: 'Oops, a password' })
+  a.edit(secret, 'Oops, another password')
+  await until('b has the edit', () => has(b, 'Oops, another password'))
+  a.remove(secret)
+  await until('gone from b', () => !has(b, 'Oops, another password'))
+  for (const w of [a, b]) {
+    assert.equal(w.db.get('SELECT body FROM events WHERE id=?', secret)!.body, null)
+    assert.equal(w.db.get("SELECT count(*) c FROM fts WHERE text MATCH 'password'")!.c, 0)
+    assert.equal(w.db.get("SELECT count(*) c FROM events WHERE stream=? AND body IS NULL", c)!.c, 2)
+  }
+  const late = await t.join(a.createInvite({}).link, 'Cy')
+  await until('cy caught up', () => has(late, 'First'))
+  await wait(200)
+  assert.equal(late.db.get("SELECT count(*) c FROM messages WHERE text LIKE '%password%'")!.c, 0)
+})
+
+test('messages written while apart arrive later and are marked late', async () => {
+  const t = new Team()
+  let shift = -60 * 60_000
+  t.opts.now = () => Date.now() + shift
+  const a = await t.create('Ada')
+  const link = a.createInvite({ uses: 3 }).link
+  const b = await t.join(link, 'Ben'), c = await t.join(link, 'Cy')
+  await until('introduced', () => [a, b, c].every(w => w.state.people.size === 3))
+  t.split([a], [b, c])
+  shift = -20 * 60_000
+  a.send(chan(a), { text: 'Written on the train' })
+  shift = -10 * 60_000
+  b.send(chan(b), { text: 'Meanwhile' })
+  await until('c has it', () => has(c, 'Meanwhile'))
+  shift = 0
+  t.split([a], [b, c], false)
+  await until('late message arrived', () => has(c, 'Written on the train') && has(b, 'Written on the train'))
+  const list = views.messages(c, { conv: chan(c) }).list
+  const m = list.find(m => m.text === 'Written on the train')!
+  assert.equal(m.late, true)
+  assert.equal(list.at(-1)!.id, m.id, 'shown where it arrived')
+  assert.equal(views.messages(c, { conv: chan(c), order: 'sent' }).list.at(-1)!.text, 'Meanwhile', 'or in the order written')
+  assert.ok(views.inbox(c).some(i => i.why === 'late'))
+})
+
+test('everything survives a restart, and unread state follows a person', async () => {
+  const t = new Team()
+  let a = await t.create('Ada')
+  const b = await t.join(a.createInvite({}).link, 'Ben')
+  const c = chan(b)
+  for (let i = 0; i < 5; i++) b.send(c, { text: 'Note ' + i })
+  b.send(c, { text: 'Ada, look', to: [a.myPerson] })
+  await until('a has all', () => has(a, 'Ada, look'))
+  assert.deepEqual(views.unread(a, c), { count: 6, mentions: 1 })
+  a.markRead(c)
+  assert.deepEqual(views.unread(a, c), { count: 0, mentions: 0 })
+  const before = texts(a)
+  a = await t.restart(a)
+  assert.deepEqual(texts(a), before)
+  assert.deepEqual(views.unread(a, c), { count: 0, mentions: 0 })
+  b.send(c, { text: 'After restart' })
+  await until('still connected', () => has(a, 'After restart'))
+  assert.equal(views.unread(a, c).count, 1)
+})
+
+test('a direct message is between two people only', async () => {
+  const t = new Team()
+  const a = await t.create('Ada')
+  const link = a.createInvite({ uses: 3 }).link
+  const b = await t.join(link, 'Ben'), c = await t.join(link, 'Cy')
+  await until('introduced', () => [a, b, c].every(w => w.state.people.size === 3))
+  const dm = a.direct([b.myPerson])
+  assert.equal(a.joined(dm), true, 'a direct message is always followed')
+  a.send(dm, { text: 'Between us' })
+  await until('b has it', () => has(b, 'Between us'))
+  assert.equal(b.direct([a.myPerson]), dm)
+  b.send(dm, { text: 'Understood' })
+  await until('a has it', () => has(a, 'Understood'))
+  await wait(300)
+  assert.equal(c.convs.has(dm), false)
+  assert.equal(c.vv.has(a.convs.get(dm)![0]), false, 'c does not even hold the encrypted copy')
+  assert.equal(views.inbox(b).find(i => i.message.text === 'Between us')?.why, 'direct')
+})
+
+test('two people start the same direct message while apart, and it becomes one', async () => {
+  const t = new Team()
+  const a = await t.create('Ada')
+  const b = await t.join(a.createInvite({}).link, 'Ben')
+  await until('introduced', () => a.state.people.size === 2)
+  t.split([a], [b])
+  const x = a.direct([b.myPerson]), y = b.direct([a.myPerson])
+  assert.equal(x, y)
+  a.send(x, { text: 'From Ada' })
+  b.send(y, { text: 'From Ben' })
+  t.split([a], [b], false)
+  await until('merged', () => [a, b].every(w => has(w, 'From Ada') && has(w, 'From Ben')))
+  assert.equal(views.messages(a, { conv: x }).list.length, 2)
+  assert.equal(a.convs.get(x)!.length, 2)
+})
