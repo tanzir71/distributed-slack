@@ -98,11 +98,11 @@ export const spaceApi = {
   revoke: (w: Workspace, a: { id: string }) => w.revokeInvite(a.id),
   setRole: (w: Workspace, a: { person: string; role: Role }) => w.setRole(a.person, a.role),
   removePerson: (w: Workspace, a: { person: string }) => w.removePerson(a.person),
-  removeDevice: (w: Workspace, a: { id: string }) => w.removeDevice(a.id),
+  removeDevice: (w: Workspace, a: { id: string }) => { w.removeDevice(a.id); return true },
   leave: (w: Workspace) => w.leave(),
   rename: (w: Workspace, a: { name: string }) => { w.postControl({ t: 'rename', name: a.name.trim() }) },
   policy: (w: Workspace, a: { invites: 'admins' | 'members' }) => { w.postControl({ t: 'policy', invites: a.invites }) },
-  vouch: (w: Workspace, a: { person: string }) => { w.postControl({ t: 'vouch', person: a.person }) },
+  vouch: (w: Workspace, a: { person: string; words: string[] }) => { w.vouch(a.person, a.words); return true },
   profile: (w: Workspace, a: { name?: string; title?: string; status?: string; emoji?: string; until?: number; tone?: number; photo?: string; zone?: string }) => {
     const p = w.person()
     if (!p) return

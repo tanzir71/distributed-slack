@@ -16,7 +16,8 @@ import { Lan } from '../core/lan.ts'
 
 interface Acl {
   v: 1; ws: string; n: number; hash: string
-  people: [string, Bundle, number, number][]
+  /** Id, newest identity key, active, admin, id of the key in use ('' for none), ids of earlier keys. Older versions leave out the last two. */
+  people: [string, Bundle, number, number, string?, string[]?][]
   devices: [string, string, string, string, number][]
   invites: [string, Bundle, number, number, string][]
   keepers: [string, string, string, number][]
@@ -24,6 +25,7 @@ interface Acl {
 interface Config { v: 1; ws: string; disc: string; seed: string; node: string; name: string; addrs: [string, Addr][]; quota: number; since: number }
 
 const STREAMS_PER_DEVICE = 3000
+const keyOf = (p: Acl['people'][number]): string => p[4] ?? p[0]
 
 export class Keeper extends Replica {
   conf: Config
@@ -129,11 +131,12 @@ export class Keeper extends Replica {
       const i = this.acl.invites.find(i => i[0] === id)
       return i && i[2] > Date.now() && i[3] > (this.usedInvites.get(id) ?? 0) ? { ...r, kind: 'invite' } : null
     }
-    if (role === 'identity') return this.acl.people.some(p => p[0] === id && p[2] === 1) ? { ...r, person: id, kind: 'identity' } : null
+    if (role === 'identity') { const p = this.acl.people.find(p => keyOf(p) === id && p[2] === 1); return p ? { ...r, person: p[0], kind: 'identity' } : null }
     if (role === 'keeper') return this.acl.keepers.some(k => k[0] === id && k[3] && k[2] === l.conn.remote) ? { ...r, kind: 'keeper' } : null
     return null
   }
 
+  refusal(role: RemoteRole, id: string): string { return role === 'identity' && this.acl.people.some(p => p[5]?.includes(id)) ? 'old kit' : '' }
   canSee(r: Remote, stream: string): boolean {
     if (r.kind === 'member' || r.kind === 'keeper') return true
     return (stream === 'control' || stream === 'mail') && (r.kind === 'invite' || r.kind === 'identity' || (r.kind === 'gone' && stream === 'control'))
@@ -234,7 +237,8 @@ export class Keeper extends Replica {
     if (a.v !== 1 || a.ws !== this.ws || (!first && a.n < this.acl.n)) return false
     this.acl = a
     this.db.setKv('acl', a)
-    this.extra = this.extra.filter(x => !a.devices.some(d => d[0] === x.device[0]) && x.at > Date.now() - 7 * 86_400_000 && !a.people.some(p => p[0] === x.person[0] && !p[2]))
+    // Someone who was let in early stays only while the identity key that signed for the device is the one in use.
+    this.extra = this.extra.filter(x => !a.devices.some(d => d[0] === x.device[0]) && x.at > Date.now() - 7 * 86_400_000 && !a.people.some(p => p[0] === x.person[0] && (!p[2] || keyOf(p) !== bundleId(x.person[1]))))
     this.db.setKv('extra', this.extra)
     return true
   }
@@ -242,10 +246,12 @@ export class Keeper extends Replica {
   /** Lets in someone who just joined, before an admin's app has sent a new list. */
   private enroll(l: Link, a: { cert: DeviceCert; person: Bundle; invite: Bundle | null; proof: string }) {
     if (l.remote!.kind !== 'stranger' || !a?.cert) return
-    const dev = bundleId(a.cert.pub), person = bundleId(a.person)
-    if (dev !== l.remote!.id || a.cert.node !== l.conn.remote || a.cert.person !== person || !verify(a.person.s, certBytes(a.cert), unb64(a.cert.sig))) return
+    const dev = bundleId(a.cert.pub), person = String(a.cert.person)
+    if (dev !== l.remote!.id || a.cert.node !== l.conn.remote || !verify(a.person.s, certBytes(a.cert), unb64(a.cert.sig))) return
     let via = ''
     const known = this.acl.people.find(p => p[0] === person)
+    // The list says which identity key a person uses now. For someone new, the first key is also their id.
+    if (bundleId(a.person) !== (known ? keyOf(known) : person)) return
     if (known) { if (!known[2]) return } else {
       if (!a.invite) return
       via = bundleId(a.invite)

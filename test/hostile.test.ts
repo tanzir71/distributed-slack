@@ -6,11 +6,11 @@ import { chan, has, Team, until, views, wait } from './sim.ts'
 const JUNK: unknown[] = [undefined, null, 0, -1, NaN, 1e308, '', 'x', 'x'.repeat(200_000), [], [null], [{}], {}, { length: 5 }, true, ['__proto__'], { toString: 1 }, '\u202egpj.exe', [[[]]]]
 const FIELDS: Record<string, string[]> = {
   msg: ['text', 'files', 'thread', 'also', 'to', 'all', 'sys', 'as', 'poll', 'links', 'fwd'], edit: ['of', 'text', 'to'], del: ['of', 'c'], react: ['of', 'emoji', 'on'], vote: ['of', 'pick'], close: ['of'], pin: ['of', 'on'],
-  note: ['note', 'title'], noteop: ['note', 'u'], notedel: ['note'], meta: ['kind', 'name', 'topic', 'people', 'key', 'again'], set: ['name', 'topic'], add: ['people'], drop: ['person', 'cut'], rekey: ['key', 'people'], odd: ['x'],
+  note: ['note', 'title'], noteop: ['note', 'u'], notedel: ['note'], meta: ['kind', 'name', 'topic', 'people', 'key', 'again', 'without'], set: ['name', 'topic'], add: ['people'], drop: ['person', 'cut'], rekey: ['key', 'people', 'without'], odd: ['x'],
 }
 const CONTROL: Record<string, string[]> = {
   profile: ['name', 'title', 'status', 'tone', 'emoji', 'until', 'photo', 'zone'], vouch: ['person', 'on'], device: ['device', 'invite', 'person'], join: ['device', 'invite', 'person', 'name', 'cert'], epoch: ['id', 'members'], invite: ['id', 'pub', 'role', 'uses', 'exp', 'kind', 'channels'],
-  role: ['person', 'role'], remove: ['person', 'cut', 'device'], create: ['device', 'name', 'person'], rename: ['name'], keeper: ['node', 'name', 'on'], uninvite: ['id'], odd: ['x'],
+  role: ['person', 'role'], remove: ['person', 'cut', 'device'], create: ['device', 'name', 'person'], rename: ['name'], keeper: ['node', 'name', 'on'], uninvite: ['id'], identity: ['pub', 'without', 'sig'], undevice: ['device', 'cut', 'renew'], odd: ['x'],
 }
 
 test('malformed operations of every kind leave everyone else working', async () => {

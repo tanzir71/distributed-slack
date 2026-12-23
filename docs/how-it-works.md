@@ -26,6 +26,7 @@ Who belongs, and with which role, is decided by replaying one signed log, the *c
 - Removing someone cancels what that person did at the same time without knowing it.
 - Taking a role away cancels what was done at the same time with that role.
 - If two people remove each other, the higher role wins, then whoever joined first.
+- If two devices of one person remove each other, both are out, because nothing tells which of them was stolen.
 
 The rules live in [`membership.ts`](../src/core/membership.ts), and the tests include two owners who remove each other while disconnected.
 
@@ -35,6 +36,7 @@ The rules live in [`membership.ts`](../src/core/membership.ts), and the tests in
 - Members share a key for the public channels. Each private channel and direct message has its own.
 - A key is delivered sealed to each person's devices, inside the same synced log.
 - When someone is removed, the remaining members' devices make new keys. The removed person can still read what they already had, and nothing after.
+- Removing a device also ends the person's identity key, because the device knew it. Another device of theirs makes the next one, sends it to the rest, and signs the change into the control stream. The person stays the same: their id is the hash of their first identity key.
 - An invite link contains a one-off key that can be cancelled. You can invite someone without giving them the history.
 
 The algorithms are listed in [security.md](security.md).

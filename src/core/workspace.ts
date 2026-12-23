@@ -12,7 +12,7 @@ import { bundleId, decrypt, encrypt, hkdf, keyId, principal, seal, sign, unseal,
 import { hlcMs } from './clock.ts'
 import { bodyAad, makeEvent, readEvent, signedBytes, type Event } from './event.ts'
 import {
-  canManage, currentEpoch, emptyState, goneDevices, joinProof, liveInvite, makeCert, RANK, replay, roleAt, workspaceId,
+  canManage, currentEpoch, emptyState, exposedTo, goneDevices, identityBytes, joinProof, LATE, liveInvite, makeCert, RANK, removedDevices, replay, roleAt, sealTo, workspaceId,
   photoOk, type ControlEvent, type ControlOp, type ControlState, type Cut, type DeviceCert, type Person, type Role,
 } from './membership.ts'
 import { Link, Replica, type Remote, type RemoteRole, type Statement } from './replica.ts'
@@ -22,6 +22,7 @@ import { Lan } from './lan.ts'
 import { isChannelOp, MAX_TEXT, tidy, tidyFiles, type ChannelKind, type ChannelOp, type ContentOp, type DirectoryOp, type FileRef, type Forward, type Letter, type LinkCard, type Poll, type SelfOp } from './ops.ts'
 import { FileStore } from './files.ts'
 import { Tunnels } from './tunnel.ts'
+import { words } from './words.ts'
 
 export interface Channel {
   stream: string
@@ -34,7 +35,7 @@ export interface Channel {
   created: number
   /** Who is in a private channel or direct message; for a public one, the guests who were let in. */
   people: Set<string>
-  keys: { id: string; people: string[]; hlc: string }[]
+  keys: { id: string; people: string[]; hlc: string; without: string[]; dev: string }[]
   cuts: Map<string, Record<string, number>>
   known: boolean
 }
@@ -57,7 +58,11 @@ interface Saved {
   mode: 'member' | 'joining' | 'recovering' | 'removed'
   node: string
   device?: string
+  /** The seed of our identity key, and of the ones before it, oldest first. Older messages and letters need those. */
   identity?: string
+  past?: string[]
+  /** Our person id. Left out by older versions, where it was always the id of the identity key. */
+  person?: string
   invite?: string
   inviteKind?: 'person' | 'device'
   by?: string
@@ -75,6 +80,8 @@ export interface Options {
 }
 
 export const VIEWS_VERSION = 2
+
+const OLD_KIT = 'This recovery kit is out of date. A device was removed after it was made, and that changed the account key. Use a newer kit. If you have none, ask an owner to remove you and invite you again.'
 
 const LINK_VERSION = 1
 interface InviteLink { v: number; w: string; d: string; s: string; n: string; b: string; k: 'person' | 'device' | 'kit'; a: [string, string, string[]][] }
@@ -100,9 +107,14 @@ export class Workspace extends Replica {
   channels = new Map<string, Channel>()
   convs = new Map<string, string[]>()
   chanOps = new Map<string, { id: string; dev: string; seq: number; hlc: string; op: ChannelOp }[]>()
+  /** The newest identity key we hold, and all of them with the oldest first. */
   identity: Principal | null = null
+  identities: Principal[] = []
+  /** Keys that letters offered us as ours, by seed. They count once the log names them. */
+  private offered = new Map<string, Principal>()
+  /** Why others turned our recovery kit down. */
+  private refused = ''
   selfStream = ''
-  selfKey: Bytes = new Uint8Array(32)
   invite: Principal | null = null
   addrs = new Map<string, Addr & { at: number }>()
   presence = new Map<string, { active: boolean; at: number }>()
@@ -158,7 +170,7 @@ export class Workspace extends Replica {
     for (const r of this.db.all('SELECT * FROM keys')) this.keys.set(r.id, { secret: unb64(vault.open(r.secret)), scope: r.scope })
     for (const [n, a] of info.addrs) this.addrs.set(n, { ...a, at: 0 })
     for (const [n, a] of Object.entries(this.db.kv<Record<string, Addr & { at: number }>>('addrs') ?? {})) this.addrs.set(n, a)
-    if (info.identity) this.setIdentity(principal(unb64(vault.open(info.identity))))
+    if (info.identity) this.setIdentities([...info.past ?? [], info.identity].map(s => principal(unb64(vault.open(s)))))
     this.files = new FileStore(this)
     this.tunnels = new Tunnels(this)
     this.load()
@@ -208,11 +220,40 @@ export class Workspace extends Replica {
   nodeSecret(): Bytes { return unb64(this.vault.open(this.info.node)) }
   disc(): Bytes { return unb64(this.vault.open(this.info.disc)) }
 
-  private setIdentity(p: Principal) {
-    this.identity = p
-    this.selfStream = 's' + b64(hkdf(p.seed, 'muster/self-stream/1', 16))
-    this.selfKey = hkdf(p.seed, 'muster/self-key/1')
+  /** Oldest first. The stream with our personal things is named after our first key and keeps that name. */
+  private setIdentities(all: Principal[]) {
+    this.identities = all
+    this.identity = all.at(-1) ?? null
+    const first = all.find(p => p.id === this.myPerson)
+    this.selfStream = first ? 's' + b64(hkdf(first.seed, 'muster/self-stream/1', 16)) : ''
   }
+  private saveIdentities(all: Principal[], person: string) {
+    this.info.person = person
+    this.info.identity = this.vault.wrap(b64(all.at(-1)!.seed))
+    this.info.past = all.slice(0, -1).map(p => this.vault.wrap(b64(p.seed)))
+    this.save()
+    this.setIdentities(all)
+  }
+  /** Remembers seeds from a letter. Anyone in the workspace can write us a letter, so they prove nothing yet. */
+  private offer(seeds: unknown) {
+    for (const s of Array.isArray(seeds) ? seeds.slice(-50).map(String) : []) if (s.length === 43 && !this.offered.has(s) && this.offered.size < 200) this.offered.set(s, principal(unb64(s)))
+  }
+  /** Takes up the identity keys that the log names as ours, once we were given them. True if there was a new one. */
+  private meetIdentity(): boolean {
+    // With a recovery kit we have the key, and learn from the log whose it is.
+    const p = this.info.mode === 'recovering' ? [...this.state.people.values()].find(p => p.key === this.identity?.id) : this.state.people.get(this.myPerson)
+    if (!p || !this.identity) return false
+    const held = new Map([...this.offered.values(), ...this.identities].map(i => [i.id, i]))
+    const named = p.keys.map(k => held.get(k)).filter(k => !!k)
+    // When two of our devices make a key at once, only one counts. The other was in use for a moment, so it stays for reading.
+    const tried = this.control.flatMap(e => { try { return e.op.t === 'identity' && this.personOf(e.dev) === p.id ? [bundleId(e.op.pub)] : [] } catch { return [] } })
+    const spare = [...new Set([...this.identities.map(i => i.id), ...tried])].filter(id => !p.keys.includes(id) && held.has(id)).map(id => held.get(id)!)
+    const all = [...spare, ...named]
+    if (!named.length || (all.map(i => i.id).join() === this.identities.map(i => i.id).join() && this.myPerson === p.id)) return false
+    this.saveIdentities(all, p.id)
+    return true
+  }
+  private selfKey = (p: Principal): Bytes => hkdf(p.seed, 'muster/self-key/1')
 
   /** Rebuilds in-memory state from stored events. */
   private load() {
@@ -301,7 +342,7 @@ export class Workspace extends Replica {
 
   // --- who we are -----------------------------------------------------------------------
 
-  get myPerson(): string { return this.identity?.id ?? '' }
+  get myPerson(): string { return this.info.person ?? this.identity?.id ?? '' }
   person(): Person | undefined { return this.state.people.get(this.myPerson) }
   role(): Role { return this.person()?.role ?? 'guest' }
   isMember(): boolean { return this.info.mode === 'member' && !!this.person()?.active && !!this.state.devices.get(this.me.id)?.active }
@@ -321,7 +362,8 @@ export class Workspace extends Replica {
     const r = { role, id, pub, person: '' }
     if (role === 'device') {
       const d = this.state.devices.get(id)
-      if (!d) return { ...r, kind: 'stranger' }
+      // One that signed up just too late is treated like a removed one, so that it hears why.
+      if (!d) return { ...r, kind: this.control.some(e => e.dev === id && Object.values(LATE).includes(this.state.rejected.get(e.id) ?? '')) ? 'gone' : 'stranger' }
       if (d.node !== l.conn.remote) return null
       const p = this.state.people.get(d.person)
       return { ...r, person: d.person, kind: d.active && p?.active ? 'member' : 'gone' }
@@ -335,11 +377,14 @@ export class Workspace extends Replica {
       const i = this.state.inviteList.get(id)
       return i && liveInvite(i, this.clock.now()) ? { ...r, kind: 'invite' } : null
     }
-    if (role === 'identity') return this.state.people.get(id)?.active ? { ...r, person: id, kind: 'identity' } : null
+    if (role === 'identity') { const p = [...this.state.people.values()].find(p => p.key === id); return p?.active ? { ...r, person: p.id, kind: 'identity' } : null }
     if (role === 'pair') return this.pairing && (this.pairing.until > Date.now() || this.pairing.done === id) ? { ...r, kind: 'pair' } : null
     return null
   }
 
+  refusal(role: RemoteRole, id: string): string {
+    return role === 'identity' && [...this.state.people.values()].some(p => p.key !== id && p.keys.includes(id)) ? 'old kit' : ''
+  }
   canSee(r: Remote, stream: string): boolean {
     if (stream === 'control' || stream === 'mail') return r.kind !== 'stranger' && r.kind !== 'pair' && (stream === 'control' || r.kind !== 'gone')
     if (r.kind === 'keeper') return this.mine(stream)
@@ -396,7 +441,7 @@ export class Workspace extends Replica {
   private derive = (members: Bytes, stream: string): Bytes => hkdf(members, pack('muster/channel/1', stream))
 
   contentKey(stream: string, id: string): Bytes | null {
-    if (stream === this.selfStream) return this.selfKey
+    if (stream === this.selfStream) { const p = this.identities.find(p => selfName(p.id, this.myPerson) === id); return p ? this.selfKey(p) : null }
     const k = this.keys.get(id)
     if (k) return k.scope === 'members' ? this.derive(k.secret, stream) : k.scope === 'control' ? (stream === 'control' ? k.secret : null) : k.scope === 'stream:' + stream ? k.secret : null
     return this.keys.get(id + ':' + stream)?.secret ?? null
@@ -410,7 +455,7 @@ export class Workspace extends Replica {
     try { return !!this.writingKey(c.stream) } catch { return false }
   }
   writingKey(stream: string): { id: string; key: Bytes } {
-    if (stream === this.selfStream) return { id: 'self', key: this.selfKey }
+    if (stream === this.selfStream && this.identity) return { id: selfName(this.identity.id, this.myPerson), key: this.selfKey(this.identity) }
     const { epoch } = currentEpoch(this.state)
     let id: string | undefined
     if (stream === 'control') id = epoch?.control
@@ -423,11 +468,12 @@ export class Workspace extends Replica {
     if (!id || !key) { if (id) this.askForKey(stream, id); throw new Error('Still waiting for the newest key from a teammate. Try again in a moment.') }
     return { id, key }
   }
-  /** The newest key of a private channel that nobody outside it was given. */
-  private channelKey(c: Channel) {
-    const now = this.membersOf(c)
-    return c.keys.filter(k => k.people.every(p => now.has(p))).sort((a, b) => (a.hlc < b.hlc ? 1 : -1))[0]
+  /** The newest key of a private channel that nobody outside it was given, and no removed device either. */
+  channelKey(c: Channel) {
+    const now = this.membersOf(c), out = new Set(goneDevices(this.state))
+    return c.keys.filter(k => k.people.every(p => now.has(p)) && !out.has(k.dev) && this.removedOf(k.people).every(d => k.without.includes(d))).sort((a, b) => (a.hlc < b.hlc ? 1 : -1))[0]
   }
+  private removedOf(people: string[]): string[] { return people.flatMap(p => removedDevices(this.state, p)) }
 
   open(e: Event): any | null {
     if (!e.body) return null
@@ -459,6 +505,9 @@ export class Workspace extends Replica {
 
   /** Encrypts, signs and saves one operation. It is on disk when this returns. */
   post(stream: string, op: ChannelOp | ContentOp | SelfOp | DirectoryOp | ControlOp, extra: { erase?: string[]; files?: string[] } = {}, key?: string): Event {
+    // After a removal the first one to write makes the new key, instead of waiting for upkeep.
+    const c = key ? undefined : this.channels.get(stream)
+    if (c && c.kind !== 'public' && !this.channelKey(c) && this.isMember() && this.membersOf(c).has(this.myPerson)) this.rekeyChannel(stream)
     const k = key ? { id: key, key: this.contentKey(stream, key)! } : this.writingKey(stream)
     const seq = (this.vvOf(stream).get(this.me.id)?.seq ?? 0) + 1
     const aad = bodyAad({ ws: this.ws, stream, dev: this.me.id, seq, key: k.id })
@@ -571,6 +620,7 @@ export class Workspace extends Replica {
     const before = this.state
     this.state = replay(this.control)
     if (this.state.name && this.state.name !== this.info.name) { this.info.name = this.state.name; this.save() }
+    this.gotIdentity()
     const goneBefore = new Set(goneDevices(before))
     const newlyGone = goneDevices(this.state).filter(d => !goneBefore.has(d) || before.devices.size === 0)
     const backAgain = [...goneBefore].some(d => !goneDevices(this.state).includes(d))
@@ -583,7 +633,8 @@ export class Workspace extends Replica {
     }
     if (this.info.mode === 'member' && this.state.people.size) {
       const me = this.state.people.get(this.myPerson), dev = this.state.devices.get(this.me.id)
-      if ((me && !me.active) || (dev && !dev.active)) {
+      const refused = !dev && this.control.some(e => e.dev === this.me.id && this.state.rejected.has(e.id) && (e.op.t === 'join' || e.op.t === 'device'))
+      if ((me && !me.active) || (dev && !dev.active) || refused) {
         this.info.mode = 'removed'
         this.save()
         this.events.emit('removed')
@@ -599,7 +650,7 @@ export class Workspace extends Replica {
     if (!e.body) return false
     let box: Sealed
     try { box = JSON.parse(text(e.body)) } catch { return false }
-    for (const p of [this.info.mode === 'joining' ? null : this.me, this.identity, this.invite]) {
+    for (const p of [this.info.mode === 'joining' ? null : this.me, ...[...this.identities].reverse(), this.invite]) {
       const l = p && unseal<Letter>(p, box, this.ws + '|mail')
       if (l) return this.takeLetter(l, checked)
     }
@@ -619,12 +670,15 @@ export class Workspace extends Replica {
       for (const s of l.control) this.addKey(unb64(s), 'control')
       for (const s of l.members) this.addKey(unb64(s), 'members')
       derived(l.derived)
+      for (const s of l.streams ?? []) { for (const k of s.keys) this.addKey(unb64(k), 'stream:' + s.stream); if (!this.channels.has(s.stream)) this.expected.add(s.stream) }
       if (l.identity && this.info.mode === 'joining' && this.info.inviteKind === 'device' && !this.identity) {
-        this.info.identity = this.vault.wrap(l.identity)
-        this.save()
-        this.setIdentity(principal(unb64(l.identity)))
+        const all = [...l.past ?? [], l.identity].map(s => principal(unb64(s)))
+        this.saveIdentities(all, l.person ?? all[0].id)
         this.after(0, () => this.rereadMail())
-      }
+      } else if (l.past) { this.offer(l.past); this.gotIdentity() }
+    } else if (l.k === 'identity') {
+      this.offer(l.seeds)
+      this.gotIdentity()
     } else if (l.k === 'grant') {
       if (!checked) return false
       for (const s of l.keys) this.addKey(unb64(s), 'stream:' + l.stream)
@@ -633,6 +687,17 @@ export class Workspace extends Replica {
     } else if (l.k === 'guest') derived(l.derived)
     return this.keys.size > before
   }
+
+  /** After news about our identity key: takes it up, or looks for the letter that brings it. */
+  private gotIdentity() {
+    if (this.meetIdentity()) this.after(0, () => { this.rereadMail(); this.keysArrived(); this.look([this.selfStream]) })
+    const key = this.person()?.key
+    if (key && this.info.mode === 'member' && !this.identities.some(p => p.id === key) && this.sought !== key) {
+      this.sought = key
+      this.after(0, () => this.rereadMail())
+    }
+  }
+  private sought = ''
 
   /** Reads every letter again, after learning a new identity. */
   private rereadMail() {
@@ -702,7 +767,7 @@ export class Workspace extends Replica {
     const c: Channel = {
       stream, conv: stream, kind: meta.op.kind, name: meta.op.name.slice(0, 80), topic: String(meta.op.topic ?? '').slice(0, 250), archived: !!meta.op.again?.archived,
       creator: meta.op.again?.by ?? this.personOf(meta.dev), created: meta.op.again?.at ?? hlcMs(meta.hlc), people: new Set(meta.op.kind === 'public' && !meta.op.again ? [] : meta.op.people),
-      keys: meta.op.key ? [{ id: meta.op.key, people: meta.op.people, hlc: meta.hlc }] : [], cuts: new Map(), known: true,
+      keys: meta.op.key ? [{ id: meta.op.key, people: meta.op.people, hlc: meta.hlc, without: meta.op.without ?? [], dev: meta.dev }] : [], cuts: new Map(), known: true,
     }
     for (const o of ops) {
       const by = this.personOf(o.dev), p = this.state.people.get(by)
@@ -726,7 +791,7 @@ export class Workspace extends Replica {
         if (op.archived !== undefined) c.archived = !!op.archived
       } else if (op.t === 'add' && c.kind !== 'dm' && RANK[p.role] >= RANK.member) {
         for (const x of op.people) { c.people.add(x); c.cuts.delete(x) }
-      } else if (op.t === 'rekey') c.keys.push({ id: op.key, people: op.people, hlc: o.hlc })
+      } else if (op.t === 'rekey') c.keys.push({ id: op.key, people: op.people, hlc: o.hlc, without: op.without ?? [], dev: o.dev })
     }
     const out = this.db.kv<string>('out:' + stream)
     if (out && !ops.some(o => o.op.t === 'add' && o.op.people.includes(this.myPerson) && o.hlc > out)) c.people.delete(this.myPerson)
@@ -750,12 +815,12 @@ export class Workspace extends Replica {
     return c
   }
 
-  /** Everyone's devices plus their recovery keys. */
+  /** Everyone's devices, plus their identity keys so that a recovery kit can read it. Never a key that a removed device knows. */
   private bundlesFor(people: Iterable<string>): Bundle[] {
     const set = new Set(people)
     const out: Bundle[] = []
     for (const d of this.state.devices.values()) if (d.active && set.has(d.person) && this.state.people.get(d.person)?.active) out.push(d.pub)
-    for (const id of set) { const p = this.state.people.get(id); if (p?.active) out.push(p.pub) }
+    for (const id of set) { const p = this.state.people.get(id), k = p?.active && sealTo(this.state, p); if (k) out.push(k) }
     return out
   }
   private channelSecrets(stream: string): string[] { return [...this.keys.values()].filter(k => k.scope === 'stream:' + stream).map(k => b64(k.secret)) }
@@ -780,7 +845,7 @@ export class Workspace extends Replica {
     } else {
       const secret = random(32), id = this.addKey(secret, 'stream:' + stream)
       this.mail(this.bundlesFor(people), { k: 'grant', stream, keys: [b64(secret)] }, true)
-      this.post(stream, { t: 'meta', kind: a.kind, name, topic: a.topic, people, key: id }, {}, id)
+      this.post(stream, { t: 'meta', kind: a.kind, name, topic: a.topic, people, key: id, without: this.removedOf(people) }, {}, id)
     }
     const conv = this.channels.get(stream)!.conv
     if (a.kind !== 'dm') this.setMark('join', conv, true)
@@ -856,7 +921,7 @@ export class Workspace extends Replica {
     const people = [...this.membersOf(c)]
     const secret = random(32), id = this.addKey(secret, 'stream:' + stream)
     this.mail(this.bundlesFor(people), { k: 'grant', stream, keys: [b64(secret)] }, true)
-    this.post(stream, { t: 'rekey', key: id, people }, {}, id)
+    this.post(stream, { t: 'rekey', key: id, people, without: this.removedOf(people) }, {}, id)
   }
 
   // --- people ---------------------------------------------------------------------------------------
@@ -867,6 +932,7 @@ export class Workspace extends Replica {
     const role = kind === 'device' ? this.role() : a.role ?? 'member'
     const history = kind === 'device' || a.history !== false
     if (!history && RANK[role] >= RANK.member) { this.rotate(); this.describeAgain() }
+    if (kind === 'device') this.needIdentity()
     const inv = principal()
     const { epoch } = currentEpoch(this.state)
     const secrets = (scope: string) => [...this.keys].filter(([, k]) => k.scope === scope)
@@ -876,7 +942,7 @@ export class Workspace extends Replica {
       k: 'bundle', control: secrets('control').map(([, k]) => b64(k.secret)),
       members: member ? secrets('members').filter(([id]) => history || id === epoch?.members).map(([, k]) => b64(k.secret)) : [],
       derived: member ? [] : channels.flatMap(c => this.derivedFor(c, history)),
-      ...(kind === 'device' ? { identity: b64(this.identity!.seed) } : {}),
+      ...(kind === 'device' ? { identity: b64(this.identity!.seed), past: this.identities.slice(0, -1).map(p => b64(p.seed)), person: this.myPerson } : {}),
     })
     const now = this.clock.now()
     const exp = now + (kind === 'device' ? 15 * 60_000 : Math.min(a.days ?? 7, 90) * 86_400_000)
@@ -909,7 +975,9 @@ export class Workspace extends Replica {
   }
   recoveryKit(): string {
     if (!this.identity) throw new Error('This device has no identity yet.')
-    this.db.setKv('kit', Date.now())
+    this.needIdentity()
+    // Shared with our other devices, so that they all know which kit works.
+    this.setMark('pref', 'kit', { key: this.identity.id, at: Date.now() })
     this.changed('state')
     return this.makeLink('kit', b64(this.identity.seed))
   }
@@ -918,10 +986,17 @@ export class Workspace extends Replica {
   /** True once enough has arrived to finish joining. */
   canFinish(): boolean {
     if (this.info.mode === 'joining') return !!this.state.inviteList.get(this.invite!.id) && (this.info.inviteKind !== 'device' || !!this.identity)
-    if (this.info.mode === 'recovering') return !!this.state.people.get(this.identity!.id)?.active
+    // The letter with earlier keys arrives with the log. Without it our personal things would have no place.
+    if (this.info.mode === 'recovering') { const p = this.person(); return !!p?.active && p.key === this.identity!.id && !!this.selfStream }
     return false
   }
   whyNot(): string {
+    if (this.info.mode === 'recovering') return this.refused || [...this.state.people.values()].some(p => p.key !== this.identity!.id && p.keys.includes(this.identity!.id)) ? OLD_KIT : ''
+    if (this.info.mode === 'removed') {
+      const no = !this.state.devices.has(this.me.id) && this.control.find(e => e.dev === this.me.id && this.state.rejected.has(e.id))
+      if (no && !this.info.inviteKind) return OLD_KIT
+      return !no ? '' : no.op.t === 'join' ? 'The link you used stopped working while you were joining. Ask for a new one.' : 'Another device was being removed while you added this one, so it did not count. Add it again with a new link.'
+    }
     const i = this.info.mode === 'joining' && this.state.inviteList.get(this.invite!.id)
     if (!i) return ''
     return i.revoked ? 'This invite was cancelled.' : i.used >= i.uses ? 'This invite was already used.' : i.exp < this.clock.now() ? 'This invite has expired.' : ''
@@ -933,19 +1008,21 @@ export class Workspace extends Replica {
     const why = this.whyNot()
     if (why) throw new Error(why)
     const dev = principal()
-    const who = this.identity ?? principal()
+    const who = this.identity ?? principal(), person = this.identity ? this.myPerson : who.id
     const joining = this.info.mode === 'joining'
     const fresh = !this.identity
-    const cert = makeCert(who, dev, this.net.id, a.device, a.kind ?? 'laptop', this.clock.now())
+    const cert = makeCert(who, dev, this.net.id, a.device, a.kind ?? 'laptop', this.clock.now(), person)
     const inv = this.invite
-    const proof = inv ? b64(sign(inv, joinProof(inv.id, who.id, dev.id))) : ''
+    const proof = inv ? b64(sign(inv, joinProof(inv.id, person, dev.id))) : ''
     this.info.device = this.vault.wrap(b64(dev.seed))
+    this.info.person = person
     this.info.identity = this.vault.wrap(b64(who.seed))
     this.info.mode = 'member'
     delete this.info.invite
     this.save()
     this.me = dev
-    if (fresh) this.setIdentity(who)
+    if (fresh) this.setIdentities([who])
+    if (!fresh) this.db.setKv('kept', who.id)
     this.db.setKv('admission', { cert, person: who.pub, invite: inv?.pub ?? null, proof })
     this.invite = null
     const { epoch } = currentEpoch(this.state)
@@ -958,11 +1035,47 @@ export class Workspace extends Replica {
     this.changed('state')
   }
 
-  /** Seals our keys to our own recovery key, so a kit is enough to read history again. */
+  /** Seals our keys to our own identity key, so a kit is enough to read history again. */
   private keepKeysForRecovery() {
     const s = (scope: string) => [...this.keys.values()].filter(k => k.scope === scope).map(k => b64(k.secret))
     const derived = [...this.keys].filter(([, k]) => k.scope === 'derived').map(([id, k]) => ({ id: id.split(':')[0], stream: id.split(':')[1], secret: b64(k.secret) }))
-    this.mail([this.identity!.pub], { k: 'bundle', control: s('control'), members: s('members'), derived })
+    const streams = new Map<string, string[]>()
+    for (const k of this.keys.values()) if (k.scope.startsWith('stream:')) { const n = k.scope.slice(7); streams.set(n, [...streams.get(n) ?? [], b64(k.secret)]) }
+    const past = this.identities.slice(0, -1).map(p => b64(p.seed))
+    this.mail([this.identity!.pub], { k: 'bundle', control: s('control'), members: s('members'), derived, streams: [...streams].map(([stream, keys]) => ({ stream, keys })), ...(past.length ? { past } : {}) })
+    this.db.setKv('kept', this.identity!.id)
+  }
+
+  /**
+   * Gives us a new identity key after one of our devices was removed, since that device knew the old one.
+   * The letter goes first: if we stop halfway, the log names no key that our devices cannot get.
+   */
+  private newIdentity() {
+    const next = principal(), without = removedDevices(this.state, this.myPerson), seeds = [...this.identities, next].map(p => b64(p.seed))
+    this.offered.set(b64(next.seed), next)
+    this.mail([...this.state.devices.values()].filter(d => d.active && d.person === this.myPerson).map(d => d.pub), { k: 'identity', seeds })
+    this.postControl({ t: 'identity', pub: next.pub, without, sig: b64(sign(next, identityBytes(this.ws, this.myPerson, this.me.id, next.pub, without))) })
+    this.keepKeysForRecovery()
+  }
+  /** Keeps our identity key in order. Any of our devices can do this. */
+  private ownIdentity() {
+    const p = this.person()!, old = exposedTo(this.state, p)
+    // An older version removed these without ending the key they know.
+    for (const d of old) this.postControl({ t: 'undevice', device: d, cut: {}, renew: true })
+    if (!this.person()!.key) this.newIdentity()
+    if (old.length) { if (RANK[this.role()] >= RANK.member) this.rotate(); this.rekeyWith(this.myPerson) }
+    const key = this.person()!.key
+    if (this.identity!.id !== key) this.rereadMail()
+    else if ((this.db.kv<string>('kept') ?? this.myPerson) !== key) this.keepKeysForRecovery()
+  }
+  private needIdentity() {
+    if (!this.isMember()) return
+    this.ownIdentity()
+    if (this.identity!.id !== this.person()!.key) throw new Error('Your account key has just changed on another device and is still on its way. Try again in a moment.')
+  }
+  /** New keys for the private channels and direct messages we share with someone. */
+  private rekeyWith(person: string) {
+    for (const c of this.channels.values()) if (c.kind !== 'public' && this.membersOf(c).has(this.myPerson) && this.membersOf(c).has(person)) this.rekeyChannel(c.stream)
   }
 
   private cutAll(people: string[], devices?: string[]): Cut {
@@ -988,13 +1101,28 @@ export class Workspace extends Replica {
   }
   leave() { this.removePerson(this.myPerson) }
 
+  /** Also ends the identity key that the device knew, and makes the next one if the device was ours. */
   removeDevice(id: string) {
     const d = this.state.devices.get(id)
     if (!d?.active) throw new Error('That device is not in this workspace.')
-    this.postControl({ t: 'undevice', device: id, cut: this.cutAll([], [id]) })
+    // Someone who signs out of their only device can come back with a kit, so that key has to stay good.
+    const last = id === this.me.id && ![...this.state.devices.values()].some(x => x.active && x.person === d.person && x.id !== id)
+    this.postControl({ t: 'undevice', device: id, cut: this.cutAll([], [id]), ...(last ? {} : { renew: true }) })
     if (id === this.me.id) return
+    if (d.person === this.myPerson) this.newIdentity()
     this.rotate()
-    for (const c of this.channels.values()) if (c.kind !== 'public' && this.membersOf(c).has(this.myPerson) && this.membersOf(c).has(d.person)) this.rekeyChannel(c.stream)
+    this.rekeyWith(d.person)
+  }
+  /** Says that we compared these words with someone. They must still be the right ones. */
+  vouch(person: string, words: string[]) {
+    const now = this.wordsWith(person)
+    if (!now.length || now.join(' ') !== words.join(' ')) throw new Error('The words have just changed, because one of you has a new account key. Compare them again.')
+    this.postControl({ t: 'vouch', person, key: this.state.people.get(person)!.key })
+  }
+  /** Six words from both identity keys, or none while one of us is between two keys. */
+  wordsWith(person: string): string[] {
+    const mine = this.person()?.key, theirs = this.state.people.get(person)?.key
+    return mine && theirs ? words(this.ws, mine, theirs) : []
   }
 
   setRole(id: string, role: Role) {
@@ -1042,6 +1170,7 @@ export class Workspace extends Replica {
   private upkeep() {
     if (!this.isMember()) return
     try {
+      this.ownIdentity()
       if (currentEpoch(this.state).stale && RANK[this.role()] >= RANK.member) this.rotate()
       this.cleanChannels()
       this.guestAccess()
@@ -1537,6 +1666,10 @@ export class Workspace extends Replica {
 
   onFrame(l: Link, f: Frame) {
     const r = l.remote!
+    if (f.k === 'refused') {
+      if (this.info.mode === 'recovering' && f.why === 'old kit') { this.refused = 'old kit'; this.changed('state') }
+      return
+    }
     if (f.k === 'addr') {
       const good = (a: any): Addr => ({ relay: String(a?.relay ?? '').slice(0, 200), direct: Array.isArray(a?.direct) ? a.direct.filter((x: unknown) => typeof x === 'string').slice(0, 12) : [] })
       this.learn(l.conn.remote, { ...good(f.me), at: Date.now() })
@@ -1687,7 +1820,7 @@ export class Workspace extends Replica {
     const s = this.state
     const now = this.clock.now()
     const body = {
-      people: [...s.people.values()].map(p => [p.id, p.pub, p.active ? 1 : 0, RANK[p.role] >= RANK.admin ? 1 : 0]),
+      people: [...s.people.values()].map(p => [p.id, p.pub, p.active ? 1 : 0, RANK[p.role] >= RANK.admin ? 1 : 0, p.key, p.keys.filter(k => k !== p.key)]),
       devices: [...s.devices.values()].map(d => [d.id, d.person, d.pub.s, d.node, d.active ? 1 : 0]),
       invites: [...s.inviteList.values()].filter(i => liveInvite(i, now)).map(i => [i.id, i.pub, i.exp, i.uses - i.used, i.for]),
       keepers: [...s.keepers.values()].map(k => [k.id, k.pub.s, k.node, k.active ? 1 : 0]),
@@ -1714,6 +1847,9 @@ function tidyExtra(op: Extract<ContentOp, { t: 'msg' }>): { poll?: Poll; links?:
   if (op.fwd && typeof op.fwd.text === 'string') out.fwd = { id: String(op.fwd.id), person: String(op.fwd.person), at: Number(op.fwd.at) || 0, text: op.fwd.text.slice(0, 20_000), conv: String(op.fwd.conv ?? ''), ...(op.fwd.files ? { files: tidyFiles(op.fwd.files) } : {}) }
   return Object.keys(out).length ? out : null
 }
+
+/** What events in our personal stream call the key they use. */
+const selfName = (key: string, person: string): string => (key === person ? 'self' : 'self:' + key)
 
 export const cutName = (stream: string): string => b64(sha256(pack('muster/cut/1', stream)).subarray(0, 9))
 

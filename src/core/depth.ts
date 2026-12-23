@@ -53,8 +53,8 @@ function keyInfo(w: Workspace, stream: string, id: string) {
   const { epoch } = currentEpoch(w.state)
   const n = [...w.state.epochs].sort((a, b) => (a.hlc < b.hlc ? -1 : a.hlc > b.hlc ? 1 : a.id < b.id ? -1 : 1)).findIndex(e => e.members === id || e.control === id)
   const c = w.channels.get(stream), i = c ? c.keys.findIndex(k => k.id === id) : -1
-  const now = n >= 0 ? epoch?.members === id || epoch?.control === id : !!c && i === c.keys.length - 1
-  return { id, scope: !id ? 'sealed' as const : id === 'self' ? 'self' as const : n >= 0 ? 'team' as const : 'channel' as const, n: n >= 0 ? n + 1 : i + 1, of: n >= 0 ? w.state.epochs.length : c?.keys.length ?? 0, now }
+  const now = n >= 0 ? epoch?.members === id || epoch?.control === id : !!c && i >= 0 && (w.channelKey(c) ?? c.keys.at(-1))!.id === id
+  return { id, scope: !id ? 'sealed' as const : /^self(:|$)/.test(id) ? 'self' as const : n >= 0 ? 'team' as const : 'channel' as const, n: n >= 0 ? n + 1 : i + 1, of: n >= 0 ? w.state.epochs.length : c?.keys.length ?? 0, now }
 }
 
 export function inspect(w: Workspace, id: string) {
@@ -172,6 +172,7 @@ function controlEntry(w: Workspace, op: ControlOp): Pick<Entry, 't' | 'target' |
     case 'join': return x('join', op.device.person, op.device.name)
     case 'device': return x('device', op.device.person, op.device.name)
     case 'undevice': return x('undevice', w.state.devices.get(op.device)?.person ?? '', w.state.devices.get(op.device)?.name ?? '')
+    case 'identity': return x('identity')
     case 'role': return x('role', op.person, op.role)
     case 'remove': return x('remove', op.person)
     case 'epoch': return x('epoch', '', String(op.without?.length ?? 0))
@@ -205,7 +206,7 @@ export function keys(w: Workspace) {
   return {
     stale, mine: w.state.devices.get(w.me.id)?.pub.s ?? '', device: w.me.id,
     team: [...w.state.epochs].sort((a, b) => (a.hlc < b.hlc ? -1 : 1)).map((e, i) => ({ n: i + 1, id: e.members, at: hlcMs(e.hlc), person: w.personOf(by.get(e.id) ?? ''), without: e.without.map(d => w.state.devices.get(d)).filter(d => !!d).map(d => ({ name: d.name, person: d.person })), now: e === epoch, have: w.keys.has(e.members) })).reverse(),
-    channels: channelsOf(w).filter(c => c.kind !== 'public' && c.keys.length).map(c => ({ conv: c.conv, n: c.keys.length, id: c.keys.at(-1)!.id, at: hlcMs(c.keys.at(-1)!.hlc), people: c.keys.at(-1)!.people.length, have: w.keys.has(c.keys.at(-1)!.id) })),
+    channels: channelsOf(w).filter(c => c.kind !== 'public' && c.keys.length).map(c => { const k = w.channelKey(c) ?? c.keys.at(-1)!; return { conv: c.conv, n: c.keys.length, id: k.id, at: hlcMs(k.hlc), people: k.people.length, have: w.keys.has(k.id) } }),
   }
 }
 

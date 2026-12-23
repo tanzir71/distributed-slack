@@ -51,7 +51,11 @@ function LinkDevice() {
   useEffect(() => { void act('invite', { role: 'member', uses: 1, days: 1, history: true, channels: [], kind: 'device' }).then(r => r && setLink(r.link)) }, [])
   return <Dialog title="Add a device" foot={<button className="btn go" onClick={closeModal}>Done</button>}>{link && <><div>On the other device, open Muster, choose "Add this device to an account you have", and paste this.</div><CopyBox text={link} /><Qr text={link} /><div className="small muted">It works once, for a day. Anyone who has it can read and write as you, so do not send it to anyone else. Keep this device open until the other one is ready.</div></>}</Dialog>
 }
-function Kit() {
+/** Shown right after a device was removed, and on the Catch up page until there is a kit that works. */
+export function NewKit() {
+  return <Dialog title="Save a new recovery kit" foot={<><button className="btn" onClick={closeModal}>Later</button><button className="btn go" onClick={() => { closeModal(); openModal(<Kit />) }}>Open the new kit</button></>}><div>Your account has a new key, because you removed a device that knew the old one. Any recovery kit you saved before no longer works, so throw it away and save the new one.</div></Dialog>
+}
+export function Kit() {
   const [kit, setKit] = useState('')
   useEffect(() => { void act('kit').then(k => k && setKit(k)) }, [])
   const file = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`Muster recovery kit\n\nThis brings your account back if you lose every device. Anyone who has it can become you, so keep it somewhere safe and offline.\n\n${kit}\n`], { type: 'text/plain' })); a.download = 'Muster recovery kit.txt'; a.click() }
@@ -60,8 +64,8 @@ function Kit() {
 function Devices() {
   const t = useTeam(), v = useLive('devices', undefined, ['peers', 'state'])
   return <><div className="row"><h2 className="grow">Your devices</h2><button className="btn go" onClick={() => openModal(<LinkDevice />)}><Icon n="plus" />Add a device</button></div>
-    <div className="box">{v?.mine.map(d => <div key={d.id} className="row g12"><Dev kind="laptop" on={d.here || d.online} /><div className="grow"><div className="strong">{d.name}{d.here ? ' (this one)' : ''}</div><div className="small muted">{d.online ? 'Online' : 'Offline'}, added {when(d.added)}</div></div>{!d.here && <button className="btn danger" onClick={() => openModal(<Confirm bad title={`Remove ${d.name}?`} yes="Remove" text="It stops getting messages. What is already on it stays there, and so does your account key, so wipe it if you can. If it was stolen, ask an owner to remove you, then join again as a new person." run={() => act('removeDevice', { id: d.id })} />)}>Remove</button>}</div>)}</div>
-    <Line t="Recovery kit" n={t.s.kit ? `Last opened ${whenLong(t.s.kit)}` : 'You have not saved one yet. Without it, losing every device means losing this account.'}><button className={'btn ' + (t.s.kit ? '' : 'go')} onClick={() => openModal(<Kit />)}>Open</button></Line>
+    <div className="box">{v?.mine.map(d => <div key={d.id} className="row g12"><Dev kind="laptop" on={d.here || d.online} /><div className="grow"><div className="strong">{d.name}{d.here ? ' (this one)' : ''}</div><div className="small muted">{d.online ? 'Online' : 'Offline'}, added {when(d.added)}</div></div>{!d.here && <button className="btn danger" onClick={() => openModal(<Confirm bad title={`Remove ${d.name}?`} yes="Remove" text={<div className="col g8"><div>It stops getting messages, and your account gets a new key that it does not have. So it cannot open what is written after your team hears of this, or add devices in your name.</div><div>What is already on it stays there, so wipe it if you can. If you do not recognise another device in this list, remove that one too.</div><div>Your recovery kit stops working, and you can save a new one next. Teammates who checked your safety words are asked to compare them again.</div></div>} run={async () => { if (await act('removeDevice', { id: d.id })) openModal(<NewKit />) }} />)}>Remove</button>}</div>)}</div>
+    <Line t="Recovery kit" n={t.s.kit ? `Last opened ${whenLong(t.s.kit)}` : t.s.kitOld ? `Your account key changed ${whenLong(t.s.kitOld)}, when a device was removed. A kit from before that no longer works, so save a new one.` : 'You have not saved one yet. Without it, losing every device means losing this account.'}><button className={'btn ' + (t.s.kit ? '' : 'go')} onClick={() => openModal(<Kit />)}>Open</button></Line>
     {window.shell && <Startup />}</>
 }
 function Startup() {

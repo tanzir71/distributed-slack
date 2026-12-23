@@ -1,6 +1,5 @@
 /** Read-only questions the interface asks. Everything is answered from this device. */
 import { liveInvite, RANK, type Person } from './membership.ts'
-import { words } from './words.ts'
 import type { Channel, Later, Outgoing, Workspace } from './workspace.ts'
 import type { Forward, LinkCard, Poll } from './ops.ts'
 
@@ -23,7 +22,7 @@ export function reach(w: Workspace, c: Channel, dev: string, seq: number): Reach
 
 const personView = (w: Workspace, p: Person) => ({
   id: p.id, name: p.name, title: p.title, ...(p.until && p.until < Date.now() ? { status: '', emoji: '', until: 0 } : { status: p.status, emoji: p.emoji, until: p.until }), photo: p.photo, zone: p.zone, tone: p.tone, role: p.role, active: p.active, bot: p.bot, joined: p.joined,
-  me: p.id === w.myPerson, checked: p.vouched.includes(w.myPerson), vouched: p.vouched.filter(x => x !== w.myPerson && w.state.people.get(x)?.active), online: online(w, p.id), away: away(w, p.id), seen: seen(w, p.id),
+  me: p.id === w.myPerson, checked: p.vouched.includes(w.myPerson), rekeyed: p.rekeyed, lapsed: p.lapsed.includes(w.myPerson), vouched: p.vouched.filter(x => x !== w.myPerson && w.state.people.get(x)?.active), online: online(w, p.id), away: away(w, p.id), seen: seen(w, p.id),
   devices: [...w.state.devices.values()].filter(d => d.person === p.id && d.active).length,
 })
 const online = (w: Workspace, id: string) => id === w.myPerson || [...w.links].some(l => l.remote?.kind === 'member' && l.remote.person === id)
@@ -73,6 +72,15 @@ function channelView(w: Workspace, conv: string) {
   }
 }
 
+/** When the recovery kit that works now was last opened, or 0. And since when any older kit no longer works. */
+function kit(w: Workspace) {
+  const p = w.person(), k = w.mark('pref', 'kit') as { key?: string; at?: number } | undefined
+  if (!p) return { kit: 0, kitOld: 0 }
+  // Older versions only noted the time, on this device.
+  const at = k && k.key === p.key ? Number(k.at) || 0 : p.key === p.id ? w.db.kv<number>('kit') ?? 0 : 0
+  return { kit: at, kitOld: at ? 0 : p.rekeyed }
+}
+
 export function summary(w: Workspace) {
   const s = w.state
   const convs = []
@@ -93,7 +101,7 @@ export function summary(w: Workspace) {
     prefs: Object.fromEntries(w.db.all("SELECT id,v FROM marks WHERE k='pref'").map(r => [r.id, JSON.parse(r.v)])) as Record<string, any>,
     emoji: w.db.all('SELECT name,img FROM emoji WHERE off=0 ORDER BY name').map(r => ({ name: r.name as string, img: r.img as string })),
     canInvite: !!me && (RANK[me.role] >= RANK.admin || (s.invites === 'members' && RANK[me.role] >= RANK.member)), invites: s.invites,
-    kit: w.db.kv<number>('kit') ?? 0, waiting: w.db.get("SELECT count(*) c FROM events WHERE open=0 AND body IS NOT NULL AND stream NOT IN ('mail')")!.c as number,
+    ...kit(w), waiting: w.db.get("SELECT count(*) c FROM events WHERE open=0 AND body IS NOT NULL AND stream NOT IN ('mail')")!.c as number,
     forks: w.db.all('SELECT DISTINCT dev FROM forks').map(f => w.personOf(f.dev)).filter(Boolean),
   }
 }
@@ -101,7 +109,7 @@ export function summary(w: Workspace) {
 export function joinProgress(w: Workspace) {
   return {
     mode: w.info.mode, name: w.state.name || w.info.name, by: w.info.by ?? '', kind: w.info.inviteKind ?? 'kit', links: [...w.links].filter(l => l.remote).length,
-    ready: w.canFinish(), why: w.whyNot(), people: w.state.people.size, person: w.identity ? w.state.people.get(w.identity.id)?.name ?? '' : '',
+    ready: w.canFinish(), why: w.whyNot(), people: w.state.people.size, person: w.person()?.name ?? '',
     channels: w.channels.size, messages: w.db.get('SELECT count(*) c FROM messages')!.c as number,
   }
 }
@@ -334,8 +342,8 @@ export function invites(w: Workspace) {
   return [...w.state.inviteList.values()].filter(i => i.kind === 'person' && liveInvite(i, now)).map(i => ({ id: i.id, role: i.role, uses: i.uses, used: i.used, exp: i.exp, by: i.by, history: i.history, link: w.inviteLink(i.id) }))
 }
 
-/** Words I and one other person can compare aloud, to check that nobody sits between us. */
-export const safetyWords = (w: Workspace, person: string): string[] => words(w.ws, w.myPerson, person)
+/** Words I and one other person can compare aloud, to check that nobody sits between us. None while one of us is changing keys. */
+export const safetyWords = (w: Workspace, person: string): string[] => w.wordsWith(person)
 
 /** My recent messages that exist nowhere else. */
 export function onlyHere(w: Workspace) {

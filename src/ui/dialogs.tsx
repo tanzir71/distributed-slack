@@ -80,9 +80,10 @@ export function StatusDialog() {
 
 export function SafetyWords({ p }: { p: Person }) {
   const w = useLive('safetyWords', { person: p.id }, ['state'])
-  return <Dialog title={`Check it is really ${first(p.name)}`} foot={<><button className="btn" onClick={closeModal}>Later</button>{!p.checked && !p.me && <button className="btn go" onClick={async () => { await act('vouch', { person: p.id }); closeModal(); toast(`Marked ${first(p.name)} as checked`) }}>They match</button>}</>}>
+  return <Dialog title={`Check it is really ${first(p.name)}`} foot={<><button className="btn" onClick={closeModal}>Later</button>{!p.checked && !p.me && !!w?.length && <button className="btn go" onClick={async () => { if (await act('vouch', { person: p.id, words: w })) { closeModal(); toast(`Marked ${first(p.name)} as checked`) } }}>They match</button>}</>}>
+    {p.lapsed && <div>You checked {first(p.name)} before. Since then a device was removed from their account, so their key and these words are new.</div>}
     <div>Call or meet {first(p.name)} and read these words to each other. If both of you see the same six, nobody is pretending to be them.</div>
-    <div className="words6">{w?.map(x => <span key={x}>{x}</span>)}</div>
+    {w?.length === 0 ? <div className="small muted">A device was just removed, and a new account key is on its way. The words appear here once it arrives.</div> : <div className="words6">{w?.map(x => <span key={x}>{x}</span>)}</div>}
     {p.checked && <div className="row g8 small muted"><Icon n="check" />You marked these as matching.</div>}
   </Dialog>
 }

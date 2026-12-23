@@ -367,6 +367,42 @@ const PARTS = {
       await maya.open('general'); await maya.sees('From the laptop')
       await maya.write('Back again'); await laptop.open('general'); await laptop.sees('Back again', { timeout: 40_000 })
     })
+    const kit = async () => (await maya.dialog().getByText(/^muster-kit:/).textContent()).trim()
+    let old = '', fresh = ''
+    await step('removing a device asks for a new recovery kit', async () => {
+      await maya.settings('Your devices')
+      await maya.page.locator('.line', { hasText: 'Recovery kit' }).getByRole('button', { name: 'Open' }).click()
+      old = await kit(); await maya.page.keyboard.press('Escape')
+      await maya.page.getByRole('button', { name: 'Remove', exact: true }).click()
+      await maya.dialog().getByText('your account gets a new key').waitFor()
+      await sleep(400); await maya.page.screenshot({ path: join(out, 'remove-device.png') })
+      await maya.dialog().getByRole('button', { name: 'Remove', exact: true }).click()
+      await maya.dialog().getByText('no longer works').waitFor()
+      await maya.dialog().getByRole('button', { name: 'Later' }).click()
+      await maya.page.getByText('A kit from before that no longer works').waitFor()
+      await maya.nav('Catch up').click()
+      await maya.page.locator('.kitnote').waitFor()
+      await maya.page.screenshot({ path: join(out, 'new-kit-note.png') })
+      await maya.page.locator('.kitnote button').click()
+      await maya.dialog().getByRole('button', { name: 'Open the new kit' }).click()
+      fresh = await kit(); await maya.page.keyboard.press('Escape')
+      expect(fresh !== old, 'the kit is still the old one')
+      await maya.page.locator('.kitnote').waitFor({ state: 'detached' })
+      await laptop.page.getByText('You are no longer in').waitFor()
+    })
+    await step('the old kit is refused with a reason, and the new one works', async () => {
+      const restore = async text => { await laptop.page.getByRole('button', { name: 'Restore from a recovery kit' }).click(); await laptop.page.locator('.form input').fill(text); await laptop.page.locator('.form button.go').click() }
+      await laptop.page.getByRole('button', { name: /Remove it from this device/ }).click()
+      await restore(old)
+      await laptop.page.getByText('This recovery kit is out of date').waitFor({ timeout: 40_000 })
+      await laptop.page.screenshot({ path: join(out, 'old-kit.png') })
+      expect(!(await laptop.page.locator('.form button.go').count()), 'the old kit can go on')
+      await laptop.page.getByRole('button', { name: 'Cancel' }).click()
+      await restore(fresh)
+      await laptop.page.getByRole('button', { name: /^Continue as Maya/ }).click({ timeout: 40_000 })
+      await laptop.open('general'); await laptop.sees('Back again', { timeout: 40_000 })
+      await laptop.write('Restored from the new kit'); await maya.open('general'); await maya.sees('Restored from the new kit')
+    })
   },
 }
 

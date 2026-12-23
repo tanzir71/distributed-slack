@@ -6,12 +6,19 @@ import { Composer, PickTime, soon } from './composer.tsx'
 import { fileLine, isPic, Line, openFile, save } from './reader.tsx'
 import { forward, Row } from './message.tsx'
 import { InviteDialog, NewChannel, NewMessage } from './dialogs.tsx'
+import { NewKit } from './settings.tsx'
 import { onScreen, SidePanel, Thread, topOf } from './conversation.tsx'
 import { plain } from './text.ts'
 
 export const Head = ({ title, sub, children }: { title: string; sub?: React.ReactNode; children?: React.ReactNode }) => <header className="head"><h3>{title}</h3><span className="grow cut small muted">{sub}</span>{children}</header>
 const place = (t: Team, conv: string) => { const c = t.channels.get(conv); return c?.kind === 'dm' ? t.title(c) : '#' + t.title(c) }
 export const isTyping = () => { const e = document.activeElement as HTMLElement | null; return !!e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName)) }
+
+/** Stays until there is a recovery kit for the account key in use. */
+const KitNote = () => {
+  const t = useTeam()
+  return t.s.kitOld ? <div className="note1 kitnote"><Icon n="key" s={18} /><span className="grow">A device was removed, so any recovery kit you saved before no longer works.</span><button className="btn" onClick={() => openModal(<NewKit />)}>Save a new one</button></div> : null
+}
 
 /** The first steps in a new workspace. Each one ticks itself off, and the list goes away when it is done or closed. */
 function FirstSteps() {
@@ -63,11 +70,11 @@ export function CatchUp() {
   })
   if (!v) return null
   const total = v.reduce((n, x) => n + x.count, 0)
-  if (!e) return <><div className="view"><Head title="Catch up" /><Empty icon="check" title="You are caught up"><p>{cleared ? `${plural(cleared, 'thing')} dealt with. ` : ''}New mentions, replies and messages appear here, most pressing first.</p>{t.s.channels.length > 0 && <button className="btn" onClick={() => goConv([...t.s.channels].sort((a, b) => b.last - a.last)[0].id)}>Go to {place(t, [...t.s.channels].sort((a, b) => b.last - a.last)[0].id)}</button>}</Empty><FirstSteps /></div>{panel && <SidePanel />}</>
+  if (!e) return <><div className="view"><Head title="Catch up" /><KitNote /><Empty icon="check" title="You are caught up"><p>{cleared ? `${plural(cleared, 'thing')} dealt with. ` : ''}New mentions, replies and messages appear here, most pressing first.</p>{t.s.channels.length > 0 && <button className="btn" onClick={() => goConv([...t.s.channels].sort((a, b) => b.last - a.last)[0].id)}>Go to {place(t, [...t.s.channels].sort((a, b) => b.last - a.last)[0].id)}</button>}</Empty><FirstSteps /></div>{panel && <SidePanel />}</>
   const c = t.channels.get(e.conv)
   return <><div className={'cu ' + (open ? 'open' : '')}>
     <div className="queue"><header className="head"><h3>Catch up</h3><span className="small muted grow">{v.length} left</span><div className="pbar" role="progressbar" aria-valuenow={cleared} aria-valuemax={cleared + v.length} {...tip(`${cleared} of ${cleared + v.length} done, ${total} new`)}><i style={{ width: cleared / (cleared + v.length) * 100 + '%' }} /></div></header>
-      <div className="scroll" style={{ flex: 1 }} role="listbox" aria-label="Things to catch up on">{v.map((x, n) => { const ch = t.channels.get(x.conv); return <button key={x.key} role="option" aria-selected={n === i} className={'q ' + (n === i ? 'on' : '')} onClick={() => { setCur(x.key); setOpen(true) }}><Avatar p={x.last.as ? undefined : t.people.get(x.last.person)} name={x.last.as} /><span className="grow"><span className="row g8"><span className="grow cut"><span className="strong">{ch?.kind === 'dm' ? t.title(ch) : x.last.as || t.name(x.last.person)}</span>{ch?.kind !== 'dm' && <span className="muted" style={{ marginLeft: 8 }}>{t.title(ch)}</span>}</span><span className="meta">{when(x.at)}</span></span><span className="small muted two"><Line text={x.last.text || x.last.files[0]?.name || x.last.poll?.q || 'Sent something'} /></span><span className="row g6" style={{ marginTop: 5 }}><span className={'tag ' + (x.why !== 'channel' ? 'new' : '')}>{x.why === 'mention' && x.count > 1 ? plural(x.count, 'mention') : WHY[x.why]}</span>{x.thread && <span className="tag">Thread</span>}{x.count > 1 && x.why !== 'mention' && <span className="tag">{x.count}</span>}</span></span></button> })}</div></div>
+      <KitNote /><div className="scroll" style={{ flex: 1 }} role="listbox" aria-label="Things to catch up on">{v.map((x, n) => { const ch = t.channels.get(x.conv); return <button key={x.key} role="option" aria-selected={n === i} className={'q ' + (n === i ? 'on' : '')} onClick={() => { setCur(x.key); setOpen(true) }}><Avatar p={x.last.as ? undefined : t.people.get(x.last.person)} name={x.last.as} /><span className="grow"><span className="row g8"><span className="grow cut"><span className="strong">{ch?.kind === 'dm' ? t.title(ch) : x.last.as || t.name(x.last.person)}</span>{ch?.kind !== 'dm' && <span className="muted" style={{ marginLeft: 8 }}>{t.title(ch)}</span>}</span><span className="meta">{when(x.at)}</span></span><span className="small muted two"><Line text={x.last.text || x.last.files[0]?.name || x.last.poll?.q || 'Sent something'} /></span><span className="row g6" style={{ marginTop: 5 }}><span className={'tag ' + (x.why !== 'channel' ? 'new' : '')}>{x.why === 'mention' && x.count > 1 ? plural(x.count, 'mention') : WHY[x.why]}</span>{x.thread && <span className="tag">Thread</span>}{x.count > 1 && x.why !== 'mention' && <span className="tag">{x.count}</span>}</span></span></button> })}</div></div>
     <div className="view">
       <header className="head"><button className="ib big" style={{ display: innerWidth < 861 ? 'grid' : 'none' }} {...tip('Back')} onClick={() => setOpen(false)}><Icon n="arrow-left" /></button>{c && <ChanIcon c={c} s={18} />}<h3 className="cut">{t.title(c)}</h3><span className="grow small muted">{e.thread ? 'In a thread' : ''}</span><button className="btn" {...tip('Open it', 'O')} onClick={() => goMessage(e.last)}>{c?.kind === 'dm' ? 'Open conversation' : 'Open in channel'}<Icon n="arrow-right" /></button></header>
       {e.thread ? <Thread key={e.key} root={e.thread} at={e.last.id} bare /> : <Reader key={e.key} e={e} />}

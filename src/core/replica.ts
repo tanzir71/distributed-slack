@@ -51,6 +51,8 @@ export class Link {
   heard = new Map<string, [string, VV]>()
   pumping = false
   closed = false
+  /** We turned the other side away and are only waiting for it to hear why. */
+  refused = false
   blobWait = new Map<string, NodeJS.Timeout>()
   constructor(conn: Conn) { this.conn = conn }
   send(f: Frame, aside = false) {
@@ -95,6 +97,8 @@ export abstract class Replica {
   // What the two kinds of replica decide for themselves.
   abstract disc(): Bytes
   abstract classify(role: RemoteRole, id: string, pub: Bundle, link: Link): Remote | null
+  /** Something to tell the other side before hanging up on it. */
+  refusal(_role: RemoteRole, _id: string): string { return '' }
   /** May this side of the connection see this stream? */
   abstract canSee(r: Remote, stream: string): boolean
   abstract streamsFor(r: Remote): string[]
@@ -215,7 +219,7 @@ export abstract class Replica {
   }
 
   private receive(l: Link, f: Frame) {
-    if (l.closed || this.stopped) return
+    if (l.closed || l.refused || this.stopped) return
     if (!l.remote) return this.greet(l, f)
     switch (f.k) {
       case 'hi': return
@@ -244,7 +248,13 @@ export abstract class Replica {
       if (!verify(pub.s, this.authBytes(l, false, f.role, id), unb64(String(f.sig)))) return l.conn.close('bad signature')
       if (out) this.introduce(l, 'h3')
       const r = this.classify(f.role, id, pub, l)
-      if (!r) return l.conn.close('not allowed')
+      if (!r) {
+        const why = this.refusal(f.role, id)
+        if (!why) return l.conn.close('not allowed')
+        l.refused = true
+        l.send({ k: 'refused', why })
+        return void this.after(400, () => l.conn.close('not allowed'))
+      }
       // Two devices may call each other at once. Both keep the call made by the smaller id.
       for (const o of this.links) {
         if (o === l || o.conn.remote !== l.conn.remote || !o.remote) continue

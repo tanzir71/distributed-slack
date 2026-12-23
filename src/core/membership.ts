@@ -10,6 +10,11 @@
  *  - Taking a role away cancels what they did at the same time with that role.
  *  - Only an owner can remove or demote an owner or an admin. If two people remove each other,
  *    the removal by the higher role wins, then the one by whoever joined first.
+ *  - Removing a device of your own always counts. If two of your devices remove each other, both
+ *    are out: nothing in the log tells which of them was stolen.
+ *
+ * A person's id is the id of their first identity key and never changes. The key itself does: removing
+ * a device ends the key that device knew, and one of the person's remaining devices names the next one.
  */
 import { clean } from './ops.ts'
 import { b64, pack, sha256, unb64, type Bytes } from './bytes.ts'
@@ -40,13 +45,17 @@ export type ControlOp =
   | { t: 'revoke'; invite: string }
   | { t: 'join'; invite: string; proof: string; person: { pub: Bundle; name: string }; device: DeviceCert; bot?: boolean }
   | { t: 'device'; device: DeviceCert; invite?: string }
-  | { t: 'undevice'; device: string; cut: Cut }
+  /** `renew` also ends the identity key that the device knew, and the links it could use. Older versions left it out. */
+  | { t: 'undevice'; device: string; cut: Cut; renew?: boolean }
+  /** The author's next identity key, and the removed devices that were not given it. `sig` is made with the new key. */
+  | { t: 'identity'; pub: Bundle; without: string[]; sig: string }
   | { t: 'role'; person: string; role: Role }
   | { t: 'remove'; person: string; cut: Cut }
   | { t: 'epoch'; control: string; members: string; without: string[] }
   | { t: 'keeper'; pub: Bundle; node: string; name: string }
   | { t: 'unkeeper'; id: string }
-  | { t: 'vouch'; person: string }
+  /** `key` is the identity key that was checked. Older versions left it out and meant the first one. */
+  | { t: 'vouch'; person: string; key?: string }
 
 /** For each stream (named by hash), the last position of each removed device that still counts. */
 export type Cut = Record<string, Record<string, number>>
@@ -63,13 +72,24 @@ export interface Person {
   emoji: string; until: number; photo: string; zone: string
   active: boolean; bot: boolean; joined: number; order: number; history: boolean; channels: string[]
   via: string; vouched: string[]; cut: Cut | null; removedBy: string
+  /** The id of the identity key in use, or '' from the removal of a device until the next key. `pub` belongs to the newest one. */
+  key: string
+  /** Every identity key so far, oldest first: their ids, and the keys that `pub` replaced. The first id is the person's. */
+  keys: string[]
+  old: Bundle[]
+  /** Removed devices that never had the key in use. */
+  without: string[]
+  /** When the key last changed, or 0. And who had checked an earlier one but not this one. */
+  rekeyed: number; lapsed: string[]
 }
 export interface Invite {
   id: string; pub: Bundle; kind: 'person' | 'device'; role: Role; uses: number; used: number; exp: number
   history: boolean; channels: string[]; by: string; at: number; revoked: boolean; for: string
+  /** The device that made it, and so knows its secret. */
+  dev: string
 }
 export interface Keeper { id: string; pub: Bundle; node: string; name: string; active: boolean; at: number }
-export interface Epoch { control: string; members: string; without: string[]; hlc: string; id: string }
+export interface Epoch { control: string; members: string; without: string[]; hlc: string; id: string; dev: string }
 
 export interface ControlState {
   name: string
@@ -87,13 +107,17 @@ export interface ControlState {
 export const certBytes = (c: Omit<DeviceCert, 'sig'>): Bytes =>
   pack('muster/device-cert/1', bundleId(c.pub), c.node, c.name, c.kind, c.person, c.at)
 
-export const makeCert = (identity: Principal, dev: Principal, node: string, name: string, kind: DeviceCert['kind'], at: number): DeviceCert => {
-  const c = { pub: dev.pub, node, name, kind, person: identity.id, at }
+export const makeCert = (identity: Principal, dev: Principal, node: string, name: string, kind: DeviceCert['kind'], at: number, person = identity.id): DeviceCert => {
+  const c = { pub: dev.pub, node, name, kind, person, at }
   return { ...c, sig: b64(sign(identity, certBytes(c))) }
 }
 
-const certOk = (c: DeviceCert, identity: Bundle): boolean =>
-  c.person === bundleId(identity) && verify(identity.s, certBytes(c), unb64(c.sig))
+const certOk = (c: DeviceCert, person: string, identity: Bundle): boolean =>
+  c.person === person && verify(identity.s, certBytes(c), unb64(c.sig))
+
+/** What a new identity key signs, so that nobody can announce a key they do not hold. */
+export const identityBytes = (ws: string, person: string, dev: string, pub: Bundle, without: string[]): Bytes =>
+  pack('muster/identity/1', ws, person, dev, bundleId(pub), JSON.stringify(without))
 
 /** A workspace id commits to its creator, so nobody can later claim to have made it. */
 export const workspaceId = (creator: string, disc: string): string =>
@@ -178,9 +202,26 @@ class Ancestry {
   concurrent(a: string, b: string): boolean { return a !== b && !this.before(a, b) && !this.before(b, a) }
 }
 
+/** What the concurrency rules decided about single operations. */
+interface Rules {
+  /** These do not count, for the reason given. */
+  skip: Map<string, string>
+  /** Device removals that count even if their author is out by then. */
+  stands: Set<string>
+  /** For an operation: devices that were removed at the same time. */
+  beside: Map<string, string[]>
+}
+const noRules = (): Rules => ({ skip: new Map(), stands: new Set(), beside: new Map() })
+
+/** Why someone who signed up in good faith can still find that it did not count. */
+export const LATE = {
+  key: 'an identity key signed it that is no longer in use',
+  device: 'another device of this person was removed at the same time',
+  invite: 'the device that made the invite was removed at the same time',
+}
 
 /** Applies one operation, or returns why it does not count. */
-function apply(s: ControlState, e: ControlEvent): string | null {
+function apply(s: ControlState, e: ControlEvent, rules: Rules): string | null {
   const op = e.op
   const at = hlcMs(e.hlc)
 
@@ -188,7 +229,7 @@ function apply(s: ControlState, e: ControlEvent): string | null {
     if (s.people.size) return 'the workspace already exists'
     const id = bundleId(op.person.pub)
     if (workspaceId(id, op.disc) !== e.ws) return 'not the creator of this workspace'
-    if (bundleId(op.device.pub) !== e.dev || !once('c' + e.id, () => certOk(op.device, op.person.pub))) return 'bad device certificate'
+    if (bundleId(op.device.pub) !== e.dev || !once('c' + e.id, () => certOk(op.device, id, op.person.pub))) return 'bad device certificate'
     s.name = clean(op.name, 60) || 'Workspace'
     s.disc = op.disc
     addPerson(s, id, op.person, 'owner', at, true, [], '')
@@ -200,12 +241,14 @@ function apply(s: ControlState, e: ControlEvent): string | null {
     const inv = s.inviteList.get(op.invite)
     const id = bundleId(op.person.pub)
     if (!inv || inv.kind !== 'person') return 'unknown invite'
-    if (inv.revoked) return 'the invite was cancelled'
+    const late = rules.beside.get(e.id)?.includes(inv.dev)
+    if (inv.revoked && !late) return 'the invite was cancelled'
     if (at > inv.exp) return 'the invite expired'
     if (inv.used >= inv.uses) return 'the invite was already used'
     if (s.people.has(id)) return 'already a member'
     if (bundleId(op.device.pub) !== e.dev || s.devices.has(e.dev)) return 'bad device'
-    if (!once('j' + e.id, () => certOk(op.device, op.person.pub) && verify(inv.pub.s, joinProof(inv.id, id, e.dev), unb64(op.proof)))) return 'bad invite proof'
+    if (!once('j' + e.id, () => certOk(op.device, id, op.person.pub) && verify(inv.pub.s, joinProof(inv.id, id, e.dev), unb64(op.proof)))) return 'bad invite proof'
+    if (late) return LATE.invite
     inv.used++
     addPerson(s, id, op.person, inv.role, at, inv.history, inv.channels, inv.id)
     s.people.get(id)!.bot = !!op.bot
@@ -218,7 +261,11 @@ function apply(s: ControlState, e: ControlEvent): string | null {
     const p = s.people.get(op.device.person)
     if (!p?.active) return 'unknown person'
     if (bundleId(op.device.pub) !== e.dev || s.devices.has(e.dev)) return 'bad device'
-    if (!once('d' + e.id, () => certOk(op.device, p.pub))) return 'bad device certificate'
+    const by = [p.pub, ...p.old].find(k => once('d' + e.id + k.s, () => certOk(op.device, p.id, k)))
+    if (!by) return 'bad device certificate'
+    if (!p.key || by !== p.pub) return LATE.key
+    // A removed device can claim that this happened before it knew, and it had the key to sign this with.
+    if (rules.beside.get(e.id)?.some(d => s.devices.get(d)?.person === p.id && !p.without.includes(d))) return LATE.device
     if (op.invite) { const i = s.inviteList.get(op.invite); if (i) i.used++ }
     addDevice(s, op.device, at)
     return null
@@ -226,7 +273,8 @@ function apply(s: ControlState, e: ControlEvent): string | null {
 
   const dev = s.devices.get(e.dev)
   const me = dev && s.people.get(dev.person)
-  if (!dev?.active || !me?.active) return 'the author is not a member'
+  const stands = rules.stands.has(e.id)
+  if (!dev || !me || (!stands && (!dev.active || !me.active))) return 'the author is not a member'
   const rank = RANK[me.role]
 
   switch (op.t) {
@@ -261,7 +309,7 @@ function apply(s: ControlState, e: ControlEvent): string | null {
       s.inviteList.set(id, {
         id, pub: op.pub, kind: op.kind === 'device' ? 'device' : 'person', role: op.role, uses: Math.min(Math.max(1, op.uses | 0), 200), used: 0,
         exp: Number(op.exp) || 0, history: !!op.history, channels: Array.isArray(op.channels) ? op.channels.slice(0, 200) : [],
-        by: me.id, at, revoked: false, for: op.for ?? '',
+        by: me.id, at, revoked: false, for: op.for ?? '', dev: e.dev,
       })
       return null
     }
@@ -276,8 +324,33 @@ function apply(s: ControlState, e: ControlEvent): string | null {
       const d = s.devices.get(op.device)
       const p = d && s.people.get(d.person)
       if (!d || !p) return 'unknown device'
-      if (p.id !== me.id && !canManage(me, p)) return 'not allowed'
+      if (p.id !== me.id && !stands && !canManage(me, p)) return 'not allowed'
       if (d.active) { d.active = false; d.cut = op.cut ?? {} } else mergeCut(d, op.cut)
+      if (op.renew !== true) return null
+      for (const i of s.inviteList.values()) if (i.dev === d.id) i.revoked = true
+      if (p.key && !p.without.includes(d.id)) {
+        // The device knew this key. Links for adding a device carry the key as well.
+        p.key = ''
+        p.rekeyed = at
+        p.lapsed = [...new Set([...p.lapsed, ...p.vouched])]
+        p.vouched = []
+        for (const i of s.inviteList.values()) if (i.kind === 'device' && i.for === p.id) i.revoked = true
+      }
+      return null
+    }
+    case 'identity': {
+      if (me.key) return 'the identity key was already changed'
+      const id = bundleId(op.pub), gone = removedDevices(s, me.id)
+      if ([...s.people.values()].some(p => p.keys.includes(id))) return 'that key was used before'
+      // Someone who did not know of another removal may have handed the key to that device.
+      if (!Array.isArray(op.without) || op.without.length !== gone.length || !gone.every(d => op.without.includes(d))) return 'another device was removed at the same time'
+      if (!once('i' + e.id, () => verify(op.pub.s, identityBytes(e.ws, me.id, e.dev, op.pub, op.without), unb64(op.sig)))) return 'bad proof of the new key'
+      me.old.push(me.pub)
+      me.pub = op.pub
+      me.key = id
+      me.keys.push(id)
+      me.without = gone
+      me.rekeyed = at
       return null
     }
     case 'role': {
@@ -299,7 +372,7 @@ function apply(s: ControlState, e: ControlEvent): string | null {
     }
     case 'epoch':
       if (rank < RANK.member) return 'not allowed'
-      s.epochs.push({ control: op.control, members: op.members, without: op.without ?? [], hlc: e.hlc, id: e.id })
+      s.epochs.push({ control: op.control, members: op.members, without: op.without ?? [], hlc: e.hlc, id: e.id, dev: e.dev })
       return null
     case 'keeper': {
       if (rank < RANK.admin) return 'needs an admin'
@@ -316,7 +389,9 @@ function apply(s: ControlState, e: ControlEvent): string | null {
     case 'vouch': {
       const p = s.people.get(op.person)
       if (!p) return 'unknown person'
+      if ((op.key ?? p.id) !== p.key) return 'their identity key has changed'
       if (!p.vouched.includes(me.id)) p.vouched.push(me.id)
+      p.lapsed = p.lapsed.filter(x => x !== me.id)
       return null
     }
     default:
@@ -342,7 +417,7 @@ function addPerson(s: ControlState, id: string, p: { pub: Bundle; name: string }
   const order = s.people.size
   s.people.set(id, {
     id, pub: p.pub, name: clean(p.name, 60) || 'Unnamed', title: '', status: '', tone: (order % 7) + 1, emoji: '', until: 0, photo: '', zone: '', role, active: true, bot: false,
-    joined: at, order, history, channels, via, vouched: [], cut: null, removedBy: '',
+    joined: at, order, history, channels, via, vouched: [], cut: null, removedBy: '', key: id, keys: [id], old: [], without: [], rekeyed: 0, lapsed: [],
   })
 }
 function addDevice(s: ControlState, c: DeviceCert, at: number) {
@@ -350,11 +425,11 @@ function addDevice(s: ControlState, c: DeviceCert, at: number) {
   s.devices.set(id, { id, person: c.person, pub: c.pub, node: c.node, name: clean(c.name, 60) || 'Device', kind: c.kind, active: true, at, cut: null })
 }
 
-function run(sorted: ControlEvent[], skip: Map<string, string>): ControlState {
+function run(sorted: ControlEvent[], rules: Rules = noRules()): ControlState {
   const s = emptyState()
   for (const e of sorted) {
-    let why: string | null = skip.get(e.id) ?? null
-    if (!why) { try { why = apply(s, e) } catch { why = 'malformed' } }
+    let why: string | null = rules.skip.get(e.id) ?? null
+    if (!why) { try { why = apply(s, e, rules) } catch { why = 'malformed' } }
     if (why) s.rejected.set(e.id, why)
   }
   return s
@@ -366,7 +441,7 @@ const isTakeaway = (o: ControlOp): o is Extract<ControlOp, { t: 'remove' | 'role
 /** The full replay, with the concurrency rules. */
 export function replay(events: ControlEvent[]): ControlState {
   const sorted = sortCausal(events)
-  const plain = run(sorted, new Map())
+  const plain = run(sorted)
   const takeaways = sorted.filter(e => isTakeaway(e.op) && !plain.rejected.has(e.id))
   // The usual case: nobody took anything away, or everyone had seen it before acting.
   const anc = new Ancestry(sorted)
@@ -376,10 +451,10 @@ export function replay(events: ControlEvent[]): ControlState {
   // Judge each takeaway by what its author could see, strongest author first.
   const authorOf = (e: ControlEvent, s: ControlState) => s.people.get(s.devices.get(e.dev)?.person ?? '')
   const judged = sorted.filter(e => isTakeaway(e.op)).map(e => {
-    const past = run(sorted.filter(x => x.id === e.id || anc.before(x.id, e.id)), new Map())
+    const past = run(sorted.filter(x => x.id === e.id || anc.before(x.id, e.id)))
     if (past.rejected.has(e.id)) return null
     const a = authorOf(e, past)
-    const before = run(sorted.filter(x => anc.before(x.id, e.id)), new Map())
+    const before = run(sorted.filter(x => anc.before(x.id, e.id)))
     const role = a ? before.people.get(a.id)?.role ?? a.role : 'guest'
     const op = e.op as Extract<ControlOp, { t: 'remove' | 'role' | 'undevice' }>
     const target = op.t === 'undevice' ? before.devices.get(op.device)?.person ?? '' : op.person
@@ -389,26 +464,36 @@ export function replay(events: ControlEvent[]): ControlState {
   }).filter(x => x !== null)
   judged.sort((x, y) => y.rank - x.rank || x.order - y.order || (x.e.hlc < y.e.hlc ? -1 : 1) || (x.e.id < y.e.id ? -1 : 1))
 
-  const accepted: typeof judged = []
+  // A removed device can always claim that it acted at the same time. So a device removal is not cancelled by
+  // what the other side did to its author: not among one person's devices, and not if both removed each other.
+  // `first` tells whether j was made by the stronger author of the two.
+  type Judged = (typeof judged)[number]
+  const stands = (j: Judged, a: Judged, first: boolean) => renews(j.op) && (j.target === j.author || (a.op.t === 'undevice' ? j.target === a.author : first))
+
+  const accepted: Judged[] = []
   for (const j of judged) {
-    const beaten = accepted.some(a => a.target === j.author && a.op.t !== 'undevice' && anc.concurrent(a.e.id, j.e.id))
+    const beaten = accepted.some(a => a.target === j.author && a.op.t !== 'undevice' && anc.concurrent(a.e.id, j.e.id) && !stands(j, a, false))
     if (!beaten) accepted.push(j)
   }
 
-  const skip = new Map<string, string>()
+  const rules = noRules(), at = new Map(accepted.map((a, i) => [a.e.id, i]))
   for (const e of sorted) {
-    const person = plain.devices.get(e.dev)?.person
-    for (const a of accepted) {
+    const person = plain.devices.get(e.dev)?.person, mine = at.get(e.id)
+    for (const [i, a] of accepted.entries()) {
       if (a.e.id === e.id || !anc.concurrent(a.e.id, e.id)) continue
-      if (a.op.t === 'remove' && a.target === person) skip.set(e.id, 'the author was removed at the same time')
-      if (a.op.t === 'undevice' && a.op.device === e.dev) skip.set(e.id, 'the device was removed at the same time')
-      if (a.op.t === 'role' && a.target === person && needsRole(e.op)) skip.set(e.id, 'the author lost that role at the same time')
+      if (a.op.t === 'undevice' && renews(a.op)) { const l = rules.beside.get(e.id); if (l) l.push(a.op.device); else rules.beside.set(e.id, [a.op.device]) }
+      const why = a.op.t === 'remove' && a.target === person ? 'the author was removed at the same time'
+        : a.op.t === 'undevice' && a.op.device === e.dev ? 'the device was removed at the same time'
+          : a.op.t === 'role' && a.target === person && needsRole(e.op) ? 'the author lost that role at the same time' : ''
+      if (!why) continue
+      if (mine !== undefined && stands(accepted[mine], a, mine < i)) rules.stands.add(e.id); else rules.skip.set(e.id, why)
     }
   }
-  return run(sorted, skip)
+  return run(sorted, rules)
 }
 
-const needsRole = (o: ControlOp): boolean => !['profile', 'vouch', 'device', 'join', 'epoch'].includes(o.t) && !(o.t === 'invite' && o.kind === 'device')
+const renews = (o: ControlOp): boolean => o.t === 'undevice' && o.renew === true
+const needsRole = (o: ControlOp): boolean => !['profile', 'vouch', 'device', 'join', 'epoch', 'identity'].includes(o.t) && !(o.t === 'invite' && o.kind === 'device')
 
 /** The role someone had at a given point in the control stream. Used to judge moderation fairly. */
 export function roleAt(events: ControlEvent[], heads: string[], person: string): Role | null {
@@ -425,14 +510,22 @@ export function roleAt(events: ControlEvent[], heads: string[], person: string):
   return p?.active ? p.role : null
 }
 
-/** The key everyone should encrypt with now: the newest epoch that leaves out every removed device. */
+/** The key everyone should encrypt with now: the newest epoch that leaves out every removed device and was not made on one. */
 export function currentEpoch(s: ControlState): { epoch: Epoch | null; stale: boolean } {
   const gone = goneDevices(s)
-  const good = s.epochs.filter(e => gone.every(d => e.without.includes(d)))
+  const out = new Set(gone)
+  const good = s.epochs.filter(e => !out.has(e.dev) && gone.every(d => e.without.includes(d)))
   const newest = (l: Epoch[]) => l.reduce<Epoch | null>((a, b) => (!a || b.hlc > a.hlc || (b.hlc === a.hlc && b.id > a.id) ? b : a), null)
   return good.length ? { epoch: newest(good), stale: false } : { epoch: newest(s.epochs), stale: true }
 }
 export const goneDevices = (s: ControlState): string[] =>
   [...s.devices.values()].filter(d => !d.active || !s.people.get(d.person)?.active).map(d => d.id)
+const removedDevices = (s: ControlState, person: string): string[] =>
+  [...s.devices.values()].filter(d => d.person === person && !d.active).map(d => d.id)
+/** Removed devices that still know the identity key in use. Only removals by older versions leave any. */
+export const exposedTo = (s: ControlState, p: Person): string[] => (p.key ? removedDevices(s, p.id).filter(d => !p.without.includes(d)) : [])
+/** The identity key to seal things to, or null while no key is safe. */
+export const sealTo = (s: ControlState, p: Person): Bundle | null => (p.key && !exposedTo(s, p).length ? p.pub : null)
+export { removedDevices }
 
 export const liveInvite = (i: Invite, now: number): boolean => !i.revoked && i.used < i.uses && i.exp > now
