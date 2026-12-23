@@ -35,14 +35,14 @@ const ground = (gap, stone = true) => (x, y, bw, bh) => { let d = '', k = 0; for
 const box = (x, y, w, h) => `M${n(x)} ${n(y)}h${n(w)}v${n(h)}h${n(-w)}z`
 const plain = (x, y, w, h) => `<rect x="${n(x)}" y="${n(y)}" width="${w}" height="${h}" fill="#fff" stroke="none"/>`
 
-function sheet({ no, name, scale, rev, revs, notes, by, status }, body) {
+function sheet({ no, name, scale, rev, revs, notes, by, status, key = '' }, body) {
   const x = 352, w = 58
   const cell = (y, h, k, v, size = 3) => line(x, y, x + w, y, .2) + text(x + 2, y + 3.4, k, 1.9, 'fill="#606964"') + text(x + 2, y + h - 2, v, size, size > 3.4 ? bold : '')
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" fill="none" stroke="#111" stroke-linecap="square" font-family="Arial, Helvetica, sans-serif">
   <style>text{fill:#111;stroke:none}</style><rect width="${W}" height="${H}" fill="#fff" stroke="none"/>
   ${body}
   <rect x="${x}" y="10" width="${w}" height="${H - 20}" fill="#fff" stroke-width=".7"/>${rect(10, 10, W - 20, H - 20, .7)}
-  ${text(x + 2, 15.4, 'NOTES', 2.4, bold)}${notes.map((l, i) => text(x + (l[0] === ' ' ? 5 : 2), 20 + i * 3.6, l.trim(), 2.15)).join('')}
+  ${text(x + 2, 15.4, 'NOTES', 2.4, bold)}${notes.map((l, i) => text(x + (l[0] === ' ' ? 5 : 2), 20 + i * 3.6, l.trim(), 2.15)).join('')}${key}
   ${line(x, 142, x + w, 142, .2)}${text(x + 2, 146.6, 'REVISIONS', 2.4, bold)}${revs.map((r, i) => r.map((s, j) => text(x + [2, 8][j], 151.4 + i * 4, s, 2.15)).join('') + line(x, 153 + i * 4, x + w, 153 + i * 4, .1)).join('')}
   ${line(x, 182, x + w, 182, .5)}${text(x + 2, 192, 'Tidewater Studio', 5.4, bold)}${text(x + 2, 196.6, 'Marine and timber structures', 2.4)}
   ${cell(201, 10, 'PROJECT', 'Pier 7 deck renewal')}${cell(211, 14, 'DRAWING', name, 4.4)}${cell(225, 10, 'SCALE AT A3', scale)}${cell(235, 10, 'STATUS', status)}${cell(245, 10, 'DRAWN AND CHECKED', by)}
@@ -54,12 +54,12 @@ function sheet({ no, name, scale, rev, revs, notes, by, status }, body) {
 function deck() {
   const x0 = 66, b = 31, xs = range(0, 8).map(i => x0 + i * b), yA = 84, yC = 124, top = yA - 6, bot = yC + 6, last = xs[8], L = last + 7
   let s = ''
-  // the quay
-  s += path(`M10 60H${x0 - 7}V152H10`, .7) + inside(box(10, 60, x0 - 17, 92), [10, 60, x0 - 17, 92], ground(3.4)) + path(`M${x0 - 10} 60V152`, .2) + plain(16, 103.4, 28, 11) + text(30, 108, 'NORTH QUAY', 3.4, mid) + text(30, 112.4, 'existing, retained', 2.3, mid)
+  // water, then the quay
+  s += rect(x0 - 7, 80 - 26, 352 - x0 + 7, 98, 0, 'fill="#d6e8e6" stroke="none"') + path(`M10 60H${x0 - 7}V152H10`, .7, 'fill="#ecebe5"') + inside(box(10, 60, x0 - 17, 92), [10, 60, x0 - 17, 92], ground(3.4)) + path(`M${x0 - 10} 60V152`, .2) + plain(16, 103.4, 28, 11) + text(30, 108, 'NORTH QUAY', 3.4, mid) + text(30, 112.4, 'existing, retained', 2.3, mid)
   for (const y of [72, 140]) s += circ(x0 - 13, y, 1.6, .35) + circ(x0 - 13, y, .8, .2)
   // boards on the deck, broken off to show the frame
-  s += rect(x0 - 7, top, L - x0 + 7, bot - top, .6)
-  for (let x = x0 - 5.6; x < xs[4] + 10; x += 1.4) s += line(x, top, x, bot, .07, grey)
+  s += rect(x0 - 5, top + 3, L - x0 + 7, bot - top, 0, 'fill="#16343c" fill-opacity=".22" stroke="none"') + rect(x0 - 7, top, L - x0 + 7, bot - top, .8, 'fill="#edc78c"') + rect(xs[4] + 10, top, L - xs[4] - 10, bot - top, .8, 'fill="#f8ead2"')
+  for (let x = x0 - 5.6; x < xs[4] + 10; x += 1.4) s += line(x, top, x, bot, .1, 'stroke="#b27f3d"')
   s += path(`M${xs[4] + 10} ${top - 3}V${top + 18}l-3 3 6 4 -3 3V${bot + 3}`, .25)
   for (const y of range(0, 6).map(i => top + 4 + i * 7.33)) s += line(xs[4] + 11, y, L, y, .13) + line(xs[4] + 11, y + .9, L, y + .9, .13)
   xs.forEach((x, i) => {
@@ -82,8 +82,10 @@ function deck() {
   for (let x = x0 - 4; x <= L; x += 5.2) s += line(x, d, x, d - 4.6, .25)
   s += line(x0 - 4, d - 4.6, L, d - 4.6, .35) + line(x0 - 4, d - 2.4, L, d - 2.4, .13)
   const bed = x => 238 + (x - x0) * .05 + Math.sin(x / 19) * 1.7
+  const floor = range(0, 60).map(i => x0 - 7 + i * 4.8).filter(x => x < 352).concat(352).map(x => `${n(x)} ${n(bed(x))}`).join('L')
+  s += path(`M${x0 - 7} 210L${floor}V210Z`, 0, 'fill="#d6e8e6" stroke="none"') + path(`M${x0 - 7} 276L${floor}V276Z`, 0, 'fill="#ece2c9" stroke="none"')
   xs.forEach((x, i) => { const toe = 262 + (i === 4 ? 6 : 0) + i * .9; s += rect(x - 3, d + 4, 6, 2.6, .3, 'fill="#fff"') + path(`M${x - 1.5} ${d + 6.6}V${toe}L${x} ${toe + 2.6}L${x + 1.5} ${toe}V${d + 6.6}`, .35, 'fill="#fff"') + line(x, d - 8, x, toe + 5, .1, chain) + (i % 2 || i === 8 ? '' : path(`M${x + 1.5} ${d + 8}L${Math.min(L, x + b - 1.5)} ${d + 24}`, .18)) })
-  const pts = range(0, 58).map(i => x0 - 7 + i * 4.8).filter(x => x <= 344)
+  const pts = range(0, 60).map(i => x0 - 7 + i * 4.8).filter(x => x < 352).concat(352)
   s += path('M' + pts.map(x => `${n(x)} ${n(bed(x))}`).join('L'), .5) + pts.filter((_, i) => i % 2).map(x => path(`M${n(x)} ${n(bed(x))}l-2 2.4M${n(x + 1.6)} ${n(bed(x + 1.6))}l-2 2.4`, .13)).join('')
   s += line(x0 - 7, 210, 344, 210, .2, dash) + line(x0 - 7, 226, 344, 226, .2, dash) + level(326, 210, 'MHWS +4.6') + level(326, 226, 'MLWS +0.4')
   s += title(14, 281, '2', 'Elevation on grid C', '1 : 250') + dimy(d, 226, x0 - 12, '7 500', x0 - 8)
@@ -91,24 +93,64 @@ function deck() {
 }
 
 // --- A-101, the site -----------------------------------------------------------------------------------------------
+// Drawn in solid tones, because it is mostly seen small. Everything is set out from the root of the pier: x runs out to
+// sea and y along the shore, turned to agree with the north arrow on A-102.
 function site() {
-  let s = ''
-  const shore = k => `M10 ${n(176 + k * 1.1)}C50 ${n(170 + k)} 74 ${n(186 + k)} 104 ${n(176 + k)}S150 ${n(150 + k * .9)} 176 ${n(156 + k * .8)}S232 ${n(178 + k * .7)} 268 ${n(162 + k * .8)}S330 ${n(134 + k)} 352 ${n(140 + k)}`
-  for (let i = 1; i <= 9; i++) s += path(shore(-i * 11), i % 3 ? .1 : .22, i % 3 ? grey : '')
-  s += inside(`${shore(0)}V287H10Z`, [10, 130, 342, 157], ground(6, false)) + path(shore(0), .7) + path(shore(3), .15)
-  ;[['-2.0', 300, 122], ['-4.0', 292, 88], ['-6.0', 60, 86]].forEach(([k, x, y]) => { s += `<rect x="${x - 4.5}" y="${y - 2.6}" width="9" height="3.6" fill="#fff" stroke="none"/>` + text(x, y, k, 2.3, mid) })
-  // the road, the buildings, the quay
-  s += path('M10 246C90 236 150 252 220 240S320 222 352 226', .3) + path('M10 257C90 247 150 263 220 251S320 233 352 237', .3) + path('M10 251.5C90 241.5 150 257.5 220 245.5S320 227.5 352 231.5', .13, dash) + `<text transform="translate(60 248.6) rotate(-3)" font-size="2.8">Harbour Road</text>`
-  const house = (x, y, w, h, a, t) => `<g transform="translate(${x} ${y}) rotate(${a})">${rect(0, 0, w, h, .5, 'fill="#fff"')}${inside(box(0, 0, w, h), [0, 0, w, h], slant(1.7, .16))}${line(0, h / 2, w, h / 2, .13)}<rect x="${w / 2 - t.length * .75 - 1}" y="${h / 2 - 2.2}" width="${t.length * 1.5 + 2}" height="4.4" fill="#fff" stroke="none"/>${text(w / 2, h / 2 + .9, t, 2.4, mid)}</g>`
-  s += house(30, 206, 44, 20, -3, 'Fish market') + house(92, 208, 26, 17, 3, 'Gate office') + house(236, 200, 36, 18, -8, 'Boathouse') + house(290, 186, 30, 20, -10, 'Chandlery') + house(40, 264, 30, 14, -3, 'Studio') + house(84, 264, 22, 14, 2, 'No. 12') + house(150, 266, 34, 13, 1, 'Ice works') + house(236, 256, 26, 15, -6, 'No. 31') + house(286, 246, 40, 16, -6, 'Customs house')
-  s += path('M140 196L142 158L196 160L195 199Z', .7, 'fill="#fff"') + path('M143.5 159.5L194.5 161.5', .2) + text(168, 184, 'North quay', 3, mid) + ([[146, 163], [160, 163.6], [176, 164.2], [190, 164.8]].map(([x, y]) => circ(x, y, 1.1, .3)).join(''))
-  // the pier
-  s += `<g transform="translate(168 160) rotate(4)">${rect(-6, -128, 12, 128, .8, 'fill="#fff"')}${rect(-13, -142, 26, 14, .8, 'fill="#fff"')}${range(1, 63).map(i => line(-6, -i * 2, 6, -i * 2, .08, grey)).join('')}${range(0, 8).map(i => [-4.6, 0, 4.6].map(x => circ(x, -4 - i * 15, .8, .2, 'fill="#fff"')).join('')).join('')}${circ(0, -71.5, 18, .25, dash)}</g>`
-  s += note(222, 44, 'Pier 7, deck renewed\nbays 1 to 8', 180, 52) + note(230, 96, 'Crane in bay 5\nR 9.0 m', 190.4, 94) + note(112, 128, 'Work boat mooring', 146, 118) + note(118, 146, 'BM 4.212\nbollard', 146, 162.2)
-  s += path('M196 160L236 141V171', .25, chain) + `<text transform="translate(207 152.6) rotate(-25.4)" font-size="2.4">Site boundary</text>`
-  s += path('M116 206C124 198 130 192 141 188M137.6 187.4L141 188L138.8 190.8', .5) + text(104, 193, 'Site access', 2.6, bold) + text(40, 58, 'TIDAL BASIN', 6, 'letter-spacing="2"')
-  s += title(14, 26, '1', 'Site plan', '1 : 500') + north(330, 30, 4) + bar(18, 34, 15, ['0', '7.5', '15', '22.5 m'])
-  return sheet({ no: 'A-101', name: 'Site plan', scale: '1 : 500', rev: 'A', by: 'IC / PN', status: 'Issued', notes: ['1. Levels in metres above chart datum.', '2. Depths from the harbour survey.', '3. Access through the fish market', '    gate, before 07:00 or after 11:00.', '4. No parking on the slipway.', '5. Keep the fairway clear at all times.'], revs: [['A', 'First issue']] }, s)
+  const turn = 32, ox = 128, oy = 156, c = Math.cos(turn * Math.PI / 180), k = Math.sin(turn * Math.PI / 180)
+  const at = (x, y) => [ox + x * c + y * k, oy - x * k + y * c]
+  const fill = (f, stroke = '') => `fill="${f}" ` + (stroke ? `stroke="${stroke}"` : 'stroke="none"')
+  const shade = (d, by = 1) => `<path d="${d}" fill="#16343c" fill-opacity=".3" stroke="none" transform="translate(${.4 * by} ${4 * by})"/>`
+  const ink = '#1d2a2e', red = '#cf3a24', white = 'style="fill:#fff"'
+  // the shore is a straight wall by the quay, with a beach on either side
+  const shore = y => y < -74 ? 15 * (1 - Math.cos((y + 74) / 25)) * .8 : y > 78 ? 11 * (1 - Math.cos((y - 78) / 19)) : 0
+  const edge = (off, w = 0, f = shore) => range(-84, 100).map(i => { const y = i * 3; return `${n(f(y) * Math.max(0, 1 - off / 170) + off + w * Math.sin(y / 27 + off) + w * .5 * Math.sin(y / 11 + off * 2))} ${y}` })
+  const sea = (off, w, f, line = '#6b9fa9') => path(`M${edge(off, w).join('L')}L460 300L460 -252Z`, .18, fill(f, line))
+  let g = `<rect x="-260" y="-260" width="700" height="520" ${fill('#ece7da')}/>` + path(`M${edge(-9, 1.5).join('L')}L460 300L460 -252Z`, .2, fill('#e6d5ae'))
+  g += sea(0, 0, '#d6e8e6', ink) + sea(24, 3, '#bfdbdb') + sea(54, 5, '#a3cace') + sea(92, 7, '#86b8bf') + sea(140, 9, '#6ba5af') + sea(196, 10, '#548f9b')
+  // paving behind the wall, the roads, the green
+  g += rect(-50, -74, 50, 152, .2, fill('#dedcd3', '#a9a89f'))
+  const road = '#fbfaf6'
+  g += rect(-63, -210, 13, 420, .25, fill(road, '#a9a89f')) + rect(-200, 16, 138, 10, .25, fill(road, '#a9a89f')) + rect(-117, -210, 9, 420, .25, fill(road, '#a9a89f')) + rect(-62.6, 16.2, 1, 9.6, 0, fill(road)) + rect(-116.8, 16.2, 8.6, 9.6, 0, fill(road))
+  g += path('M-56.5 -200V200', .35, 'stroke="#b9b7ac" stroke-dasharray="5 4"') + rect(-105, -16, 38, 28, .2, fill('#c9d6b4', '#9fb286'))
+  // roofs, lit from the north-west
+  const roof = (x, y, w, h, tone = 0) => { const [a, b] = [['#5a6669', '#465154'], ['#a5574a', '#8a4539']][tone], long = h > w, m = Math.min(w, h) / 2, d = box(x, y, w, h)
+    return shade(d) + path(d, .35, fill(a, ink)) + path(long ? `M${x} ${y + h}V${y}L${x + m} ${y + m}V${y + h - m}Z` : `M${x} ${y + h}H${x + w}L${x + w - m} ${y + m}H${x + m}Z`, .15, fill(b, ink)) + path(long ? `M${x + w} ${y}L${x + m} ${y + m}M${x + w} ${y + h}L${x + m} ${y + h - m}` : `M${x} ${y}L${x + m} ${y + m}M${x + w} ${y}L${x + w - m} ${y + m}`, .15, `stroke="${ink}"`) }
+  g += roof(-43, -128, 24, 46, 1) + roof(-42, 54, 26, 20) + roof(-40, 108, 20, 28, 1)
+  for (const [x, y, w, h, t] of [[-92, -104, 24, 34], [-92, -64, 24, 40], [-93, 32, 25, 42, 1], [-92, 80, 24, 28], [-92, 114, 24, 34], [-146, -58, 24, 34], [-146, -18, 24, 28], [-146, 32, 24, 30], [-146, 68, 24, 38], [-190, 32, 32, 22]]) g += roof(x, y, w, h, t)
+  // slipway, trees, cars
+  g += path('M-18 84H20V98H-18Z', .3, fill('#cfcdc4', ink)) + path(range(0, 8).map(i => `M${-14 + i * 4} 84V98`).join(''), .15, 'stroke="#85877f"')
+  const tree = (x, y, r) => `<circle cx="${n(x + .3 * r / 3)}" cy="${n(y + r * .7)}" r="${r}" fill="#16343c" fill-opacity=".25" stroke="none"/>` + circ(x, y, r, .2, fill('#86a26b', '#5f7c48')) + circ(x - r * .22, y - r * .28, r * .5, 0, fill('#a4bc88'))
+  for (const [x, y, r] of [[-99, -10, 3.6], [-90, -9, 4.2], [-81, -10.5, 3.4], [-73, -9, 3.8], [-99, 4, 4.2], [-88, 6, 3.4], [-75, 5.5, 4], [-14, -92, 3.6], [-15, -103, 4.2], [-13, -114, 3.4], [-12, -140, 4.2], [-22, -146, 3.6], [-34, -144, 4.4], [-13, 112, 3.4], [-12, 122, 3.9], [-46, 92, 3.4], [-37, 93, 3.9], [-28, 91.5, 3.3], [-101, -52, 3.6], [-101, -40, 4], [-101, -78, 3.4], [-101, 44, 3.6], [-101, 60, 4.1], [-101, 94, 3.7]]) g += tree(x, y, r)
+  for (const [x, y, t] of [[-59.6, -92, '#fff'], [-53.4, -38, '#5a6669'], [-59.6, 62, '#5a6669'], [-53.4, 118, '#fff'], [-59.6, 132, '#a5574a']]) g += rect(x - 1.5, y, 3, 7, .2, `fill="${t}" stroke="${ink}" rx="1"`)
+  // the quay
+  const quay = box(-36, -42, 46, 84)
+  g += shade(quay) + path(quay, .8, fill('#f2f0ea', ink)) + path('M7 -42V42', .25, 'stroke="#85877f"') + path(range(0, 9).map(i => `M10 ${-38 + i * 8.4}h1.8`).join(''), 1.1, `stroke="${ink}"`) + range(0, 5).map(i => circ(3.6, -35 + i * 14, 1.1, .35, fill('#fff', ink))).join('') + roof(-32, -37, 14, 18)
+  // the pier: piles, shadow, boards, a heavier line at every pair of piles
+  const deck = box(10, -13, 142, 26), bay = i => 14 + i * 16.6
+  g += shade(deck, 1.5) + path(deck, .9, fill('#e2ae66', ink)) + path(range(1, 88).map(i => `M${n(10 + i * 1.6)} -13V13`).join(''), .12, 'stroke="#b27f3d"') + path(range(0, 8).map(i => `M${n(bay(i))} -13V13`).join(''), .4, 'stroke="#7d5420"') + range(0, 8).map(i => [-14, 14].map(y => circ(bay(i), y, 1.5, .3, fill('#6b4a22', ink))).join('')).join('')
+  // boats: one working alongside, the rest on a pontoon
+  const boat = (x, y, l, w, a, f = '#fff') => { const d = `M0 ${-w / 2}H${n(l * .62)}Q${n(l * .9)} ${n(-w * .45)} ${l} 0Q${n(l * .9)} ${n(w * .45)} ${n(l * .62)} ${w / 2}H0Q${n(-l * .04)} 0 0 ${-w / 2}Z`; return `<g transform="translate(${x} ${y}) rotate(${a})">${shade(d, .5)}${path(d, .4, fill(f, ink))}${rect(l * .16, -w * .27, l * .3, w * .54, .25, fill('#5a6669', ink))}</g>` }
+  g += boat(94, 23, 34, 10, 0, '#cf3a24') + rect(8, 118, 80, 4, .35, fill('#d9b78a', ink))
+  range(0, 5).forEach(i => { g += boat(22 + i * 12, 117, 16, 5.4, -90, i % 3 === 1 ? '#f2d9a6' : '#fff') + (i === 2 ? '' : boat(22 + i * 12, 123, 16, 5.4, 90, i === 4 ? '#f2d9a6' : '#fff')) })
+  g += boat(212, 40, 42, 12.5, 134)
+  // what this job is: the red line, the crane and its reach, the way in
+  g += path('M-40 -48H16V-20H158V20H16V48H-40Z', 1.1, `stroke="${red}" stroke-linejoin="miter"`)
+  const cx = bay(4) + 8.3
+  g += circ(cx, 0, 18, .55, fill('#fff', ink) + ' fill-opacity=".26" stroke-dasharray="3 1.8"') + `<g transform="translate(${n(cx)} 0) rotate(-38)">${rect(-6, -4.4, 11, 8.8, .4, fill('#f0b429', ink))}${rect(-1, -1.3, 18, 2.6, .35, fill('#f0b429', ink))}${circ(0, 0, 2.3, .35, fill('#fff', ink))}</g>`
+  g += path('M-61 32H-46', 2.2, `stroke="${red}" stroke-linecap="butt"`) + path('M-47 27.6L-39.4 32L-47 36.4Z', 0, fill(red))
+  g += `<text transform="translate(-54.9 -76) rotate(90)" font-size="4.4" style="fill:#6b6a62">Harbour Road</text>`
+  // words stay level
+  const word = (x, y, s, size, more = '') => text(...at(x, y), s, size, `${mid} ${more}`), deep = 'style="fill:#17424c"'
+  let s = `<g transform="translate(${ox} ${oy}) rotate(${-turn})">${g}</g>`
+  s += text(292, 176, 'TIDAL', 10, `${mid} ${bold} letter-spacing="2.6" style="fill:#fff"`) + text(292, 188, 'BASIN', 10, `${mid} ${bold} letter-spacing="2.6" style="fill:#fff"`)
+  for (const [x, y, t] of [[36, -62, '1.8'], [36, 72, '2.1'], [74, -74, '3.6'], [70, 60, '3.4'], [116, -50, '5.2'], [112, 62, '5.0'], [166, -28, '6.7'], [172, 60, '6.9']]) s += word(x, y, t, 4, deep)
+  const tag = (p, t) => circ(...p, 5, .7, `fill="${ink}" stroke="#fff"`) + text(p[0], p[1] + 2.05, t, 5.8, `${mid} ${bold} ${white}`)
+  s += tag(at(136, 0), '1') + tag(at(cx, -26), '2') + tag(at(-7, 24), '3') + tag(at(-54, 44), '4') + tag(at(110, 34), '5') + tag(at(-31, -105), '6') + tag(at(-29, 64), '7')
+  s = inside(box(10, 10, 342, 277), [], () => s)
+  s += rect(10, 268, 114, 19, .35, 'fill="#fff"') + title(16, 279, '1', 'Site plan', '1 : 500') + bar(62, 275.6, 15, ['0', '7.5', '15', '22.5 m']) + `<circle cx="334" cy="30" r="13.5" fill="#fff" stroke="none"/>` + north(334, 32.4)
+  const list = ['Pier 7, deck renewed', 'Crane in bay 5, R 9.0 m', 'North quay, bollard BM 4.212', 'Site access', 'Work boat mooring', 'Fish market', 'Boathouse']
+  const key = text(354, 54, 'KEY', 2.4, bold) + list.map((l, i) => circ(357, 60 + i * 7, 2.5, 0, `fill="${ink}" stroke="none"`) + text(357, 61 + i * 7, i + 1, 2.9, `${mid} ${bold} ${white}`) + text(361.6, 61 + i * 7, l, 2.7)).join('') + path('M354.6 110h5', 1.1, `stroke="${red}"`) + text(361.6, 111, 'Site boundary', 2.7) + text(354, 119, '2.1', 2.7, deep) + text(361.6, 119, 'Depth in metres', 2.7)
+  return sheet({ no: 'A-101', name: 'Site plan', scale: '1 : 500', rev: 'A', by: 'IC / PN', status: 'Issued', key, notes: ['1. Levels in metres above chart datum.', '2. Depths from the harbour survey.', '3. Access through the fish market', '    gate, before 07:00 or after 11:00.', '4. No parking on the slipway.', '5. Keep the fairway clear at all times.'], revs: [['A', 'First issue']] }, s)
 }
 
 // --- A-104, the stair -------------------------------------------------------------------------------------------------
